@@ -1,0 +1,347 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Platform user account synchronized with Firebase Auth.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 255 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["customer", "shop_owner", "shop_staff", "admin"] },
+        "preferredLanguage": { "type": "string", "enum": ["ar", "en"] },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "fullName", "role", "preferredLanguage", "isActive", "createdAt", "updatedAt"]
+    },
+    "Shop": {
+      "title": "Shop",
+      "description": "Multi-tenant optical shop in Jordan.",
+      "type": "object",
+      "properties": {
+        "slug": { "type": "string", "maxLength": 100, "pattern": "^[a-z0-9\\-]+$" },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nameAr": { "type": "string", "maxLength": 255 },
+        "nameEn": { "type": "string", "maxLength": 255 },
+        "descriptionAr": { "type": "string", "maxLength": 1500 },
+        "descriptionEn": { "type": "string", "maxLength": 1500 },
+        "logoUrl": { "type": "string", "maxLength": 500 },
+        "bannerUrl": { "type": "string", "maxLength": 500 },
+        "city": { "type": "string", "maxLength": 100 },
+        "address": { "type": "string", "maxLength": 500 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "whatsapp": { "type": "string", "maxLength": 30 },
+        "email": { "type": "string", "maxLength": 255 },
+        "cliqAlias": { "type": "string", "maxLength": 100 },
+        "cliqIban": { "type": "string", "maxLength": 50 },
+        "bankName": { "type": "string", "maxLength": 100 },
+        "isVerified": { "type": "boolean" },
+        "isActive": { "type": "boolean" },
+        "commissionRate": { "type": "number" },
+        "subscriptionPlan": { "type": "string", "enum": ["basic", "pro", "enterprise"] },
+        "ratingAvg": { "type": "number" },
+        "ratingCount": { "type": "number" },
+        "returnPolicyAr": { "type": "string", "maxLength": 1000 },
+        "returnPolicyEn": { "type": "string", "maxLength": 1000 },
+        "workingHours": { "type": "string", "maxLength": 200 },
+        "autoConfirmOrders": { "type": "boolean" },
+        "lowStockThreshold": { "type": "number" },
+        "shippingZones": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["slug", "ownerId", "nameAr", "nameEn", "city", "whatsapp", "email", "isVerified", "isActive", "commissionRate", "subscriptionPlan", "createdAt", "updatedAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Optical product category.",
+      "type": "object",
+      "properties": {
+        "slug": { "type": "string", "maxLength": 100, "pattern": "^[a-z0-9\\-]+$" },
+        "nameAr": { "type": "string", "maxLength": 150 },
+        "nameEn": { "type": "string", "maxLength": 150 },
+        "sortOrder": { "type": "number" },
+        "isActive": { "type": "boolean" }
+      },
+      "required": ["slug", "nameAr", "nameEn", "sortOrder", "isActive"]
+    },
+    "Brand": {
+      "title": "Brand",
+      "description": "Eyewear or lens brand.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 150 },
+        "slug": { "type": "string", "maxLength": 100, "pattern": "^[a-z0-9\\-]+$" },
+        "isActive": { "type": "boolean" }
+      },
+      "required": ["name", "slug", "isActive"]
+    },
+    "AttributeGroup": {
+      "title": "AttributeGroup",
+      "description": "Normalized optical attribute group.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "maxLength": 50, "pattern": "^[a-z0-9_]+$" },
+        "nameAr": { "type": "string", "maxLength": 100 },
+        "nameEn": { "type": "string", "maxLength": 100 },
+        "sortOrder": { "type": "number" },
+        "isActive": { "type": "boolean" }
+      },
+      "required": ["code", "nameAr", "nameEn", "sortOrder", "isActive"]
+    },
+    "OpticsAttribute": {
+      "title": "OpticsAttribute",
+      "description": "Normalized optical attribute definition with options.",
+      "type": "object",
+      "properties": {
+        "groupId": { "type": "string", "maxLength": 128 },
+        "code": { "type": "string", "maxLength": 80, "pattern": "^[a-z0-9_]+$" },
+        "nameAr": { "type": "string", "maxLength": 150 },
+        "nameEn": { "type": "string", "maxLength": 150 },
+        "dataType": { "type": "string", "enum": ["text", "number", "boolean", "select", "multiselect", "range"] },
+        "unit": { "type": "string", "maxLength": 30 },
+        "isFilterable": { "type": "boolean" },
+        "isRequired": { "type": "boolean" },
+        "isVariantLevel": { "type": "boolean" },
+        "appliesTo": { "type": "array" },
+        "options": { "type": "array" },
+        "sortOrder": { "type": "number" },
+        "isActive": { "type": "boolean" }
+      },
+      "required": ["groupId", "code", "nameAr", "nameEn", "dataType", "isFilterable", "isActive"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Optical product belonging to a tenant shop with normalized attribute values and variants.",
+      "type": "object",
+      "properties": {
+        "shopId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "shopOwnerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "categoryId": { "type": "string", "maxLength": 128 },
+        "brandId": { "type": "string", "maxLength": 128 },
+        "sku": { "type": "string", "maxLength": 100 },
+        "nameAr": { "type": "string", "maxLength": 300 },
+        "nameEn": { "type": "string", "maxLength": 300 },
+        "descriptionAr": { "type": "string", "maxLength": 2000 },
+        "descriptionEn": { "type": "string", "maxLength": 2000 },
+        "basePrice": { "type": "number" },
+        "compareAtPrice": { "type": "number" },
+        "isActive": { "type": "boolean" },
+        "isFeatured": { "type": "boolean" },
+        "stockQuantity": { "type": "number" },
+        "gender": { "type": "string", "enum": ["unisex", "women", "men", "kids"] },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "coatingTags": { "type": "array" },
+        "variants": { "type": "array" },
+        "attributes": { "type": "object" },
+        "viewCount": { "type": "number" },
+        "soldCount": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shopId", "shopOwnerId", "categoryId", "brandId", "sku", "nameAr", "nameEn", "basePrice", "isActive", "stockQuantity", "createdAt", "updatedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Shop-scoped customer order with commission snapshot.",
+      "type": "object",
+      "properties": {
+        "orderNumber": { "type": "string", "maxLength": 30 },
+        "shopId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "shopOwnerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "maxLength": 150 },
+        "customerPhone": { "type": "string", "maxLength": 30 },
+        "customerEmail": { "type": "string", "maxLength": 255 },
+        "customerCity": { "type": "string", "maxLength": 100 },
+        "customerAddress": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["pending", "confirmed", "processing", "shipped", "delivered", "cancelled"] },
+        "paymentMethod": { "type": "string", "enum": ["cliq", "cod", "card"] },
+        "paymentStatus": { "type": "string", "enum": ["pending", "paid", "refunded"] },
+        "subtotal": { "type": "number" },
+        "shippingCost": { "type": "number" },
+        "discountAmount": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "commissionRate": { "type": "number" },
+        "commissionAmount": { "type": "number" },
+        "trackingNumber": { "type": "string", "maxLength": 100 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderNumber", "shopId", "shopOwnerId", "customerId", "customerName", "customerPhone", "customerCity", "customerAddress", "status", "paymentMethod", "paymentStatus", "subtotal", "shippingCost", "totalAmount", "commissionRate", "commissionAmount", "createdAt", "updatedAt"]
+    },
+    "OrderItem": {
+      "title": "OrderItem",
+      "description": "Line item inside an order subcollection.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "maxLength": 128 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "shopOwnerId": { "type": "string", "maxLength": 128 },
+        "productId": { "type": "string", "maxLength": 128 },
+        "variantId": { "type": "string", "maxLength": 128 },
+        "productName": { "type": "string", "maxLength": 300 },
+        "sku": { "type": "string", "maxLength": 100 },
+        "quantity": { "type": "number" },
+        "unitPrice": { "type": "number" },
+        "totalPrice": { "type": "number" },
+        "attributesSnapshot": { "type": "object" }
+      },
+      "required": ["orderId", "customerId", "shopOwnerId", "productId", "productName", "quantity", "unitPrice", "totalPrice"]
+    },
+    "CommissionLedger": {
+      "title": "CommissionLedger",
+      "description": "Monthly platform commission record per order.",
+      "type": "object",
+      "properties": {
+        "shopId": { "type": "string", "maxLength": 128 },
+        "shopOwnerId": { "type": "string", "maxLength": 128 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "orderId": { "type": "string", "maxLength": 128 },
+        "orderNumber": { "type": "string", "maxLength": 30 },
+        "orderTotal": { "type": "number" },
+        "commissionRate": { "type": "number" },
+        "commissionAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "invoiced", "settled"] },
+        "periodMonth": { "type": "string", "maxLength": 10 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["shopId", "shopOwnerId", "customerId", "orderId", "orderTotal", "commissionRate", "commissionAmount", "status", "periodMonth", "createdAt"]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Product and shop customer review.",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string", "maxLength": 128 },
+        "shopId": { "type": "string", "maxLength": 128 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "rating": { "type": "number" },
+        "title": { "type": "string", "maxLength": 200 },
+        "comment": { "type": "string", "maxLength": 1500 },
+        "isVerifiedPurchase": { "type": "boolean" },
+        "isApproved": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["productId", "shopId", "customerId", "customerName", "rating", "comment", "isApproved", "createdAt"]
+    },
+    "WholesaleProduct": {
+      "title": "WholesaleProduct",
+      "description": "Closed B2B wholesale listing for verified optical shops.",
+      "type": "object",
+      "properties": {
+        "supplierName": { "type": "string", "maxLength": 200 },
+        "sku": { "type": "string", "maxLength": 100 },
+        "nameAr": { "type": "string", "maxLength": 300 },
+        "nameEn": { "type": "string", "maxLength": 300 },
+        "category": { "type": "string", "maxLength": 100 },
+        "moq": { "type": "number" },
+        "baseWholesalePrice": { "type": "number" },
+        "tiers": { "type": "array" },
+        "stockAvailable": { "type": "number" },
+        "isActive": { "type": "boolean" }
+      },
+      "required": ["supplierName", "sku", "nameAr", "nameEn", "moq", "baseWholesalePrice", "stockAvailable", "isActive"]
+    },
+    "B2BOrder": {
+      "title": "B2BOrder",
+      "description": "Wholesale B2B order placed by a verified shop owner.",
+      "type": "object",
+      "properties": {
+        "orderNumber": { "type": "string", "maxLength": 30 },
+        "buyerShopId": { "type": "string", "maxLength": 128 },
+        "buyerOwnerId": { "type": "string", "maxLength": 128 },
+        "wholesaleProductId": { "type": "string", "maxLength": 128 },
+        "productName": { "type": "string", "maxLength": 300 },
+        "quantity": { "type": "number" },
+        "unitPrice": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "confirmed", "dispatched", "delivered"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderNumber", "buyerShopId", "buyerOwnerId", "wholesaleProductId", "productName", "quantity", "unitPrice", "totalAmount", "status", "createdAt"]
+    },
+    "Dispute": {
+      "title": "Dispute",
+      "description": "Order dispute or complaint managed by platform admin.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "maxLength": 128 },
+        "orderNumber": { "type": "string", "maxLength": 30 },
+        "shopId": { "type": "string", "maxLength": 128 },
+        "shopOwnerId": { "type": "string", "maxLength": 128 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "reason": { "type": "string", "maxLength": 200 },
+        "details": { "type": "string", "maxLength": 1500 },
+        "status": { "type": "string", "enum": ["open", "reviewing", "resolved"] },
+        "resolutionNote": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "orderNumber", "shopId", "shopOwnerId", "customerId", "reason", "details", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Private user account profiles."
+    },
+    "/shops/{shopId}": {
+      "schema": { "$ref": "#/entities/Shop" },
+      "description": "Tenant optical shops in Jordan."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Optical product categories."
+    },
+    "/brands/{brandId}": {
+      "schema": { "$ref": "#/entities/Brand" },
+      "description": "Eyewear and lens brands."
+    },
+    "/attribute_groups/{groupId}": {
+      "schema": { "$ref": "#/entities/AttributeGroup" },
+      "description": "Normalized optical attribute groups."
+    },
+    "/attributes/{attributeId}": {
+      "schema": { "$ref": "#/entities/OpticsAttribute" },
+      "description": "Normalized optical attributes and their options."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Optical products across all shops with normalized attribute maps."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Customer orders routed per shop."
+    },
+    "/orders/{orderId}/items/{itemId}": {
+      "schema": { "$ref": "#/entities/OrderItem" },
+      "description": "Order line items with optical attribute snapshots."
+    },
+    "/commission_ledger/{ledgerId}": {
+      "schema": { "$ref": "#/entities/CommissionLedger" },
+      "description": "Variable commission tracking ledger."
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/Review" },
+      "description": "Moderated customer product and shop reviews."
+    },
+    "/wholesale_products/{wholesaleId}": {
+      "schema": { "$ref": "#/entities/WholesaleProduct" },
+      "description": "B2B wholesale catalog for verified shop owners."
+    },
+    "/b2b_orders/{b2bOrderId}": {
+      "schema": { "$ref": "#/entities/B2BOrder" },
+      "description": "B2B wholesale orders placed by verified shops."
+    },
+    "/disputes/{disputeId}": {
+      "schema": { "$ref": "#/entities/Dispute" },
+      "description": "Order disputes overseen by platform admins."
+    }
+  }
+}

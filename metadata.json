@@ -1,0 +1,6 @@
+{
+  "name": "OpticsHub Jordan",
+  "description": "Multi-tenant optical marketplace and B2B wholesale platform for Jordan with normalized optical attributes, bilingual Arabic/English support, CliQ & COD checkout, and vendor commission ledger.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
