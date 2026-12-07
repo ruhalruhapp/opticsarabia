@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { Search, SlidersHorizontal, X } from 'lucide-react';
 import { t } from '../data/i18n.ts';
 import { JORDAN_CITIES } from '../data/seedData.ts';
@@ -15,6 +16,7 @@ import {
   getProductEyePowerMode,
   isEyePowerApplicable,
 } from '../utils/eyePower.ts';
+import { containsNormalizedQuery, formatJOD } from '../utils/jordanOptics.ts';
 import { ProductVisual } from './ProductVisual.tsx';
 
 interface MarketplaceViewProps {
@@ -86,47 +88,53 @@ export function MarketplaceView({
     });
   };
 
-  const filteredProducts = products
-    .filter((p) => {
-      const shop = shopMap.get(p.shopId);
-      if (!shop || !shop.isActive || !p.isActive) return false;
-      if (filters.shopId && p.shopId !== filters.shopId) return false;
-      if (filters.city && shop.city !== filters.city) return false;
-      if (filters.categoryId && p.categoryId !== filters.categoryId) return false;
-      if (filters.brandId && p.brandId !== filters.brandId) return false;
-      if (filters.gender && p.gender !== filters.gender) return false;
-      if (filters.minRating > 0 && (shop.ratingAvg ?? 0) < filters.minRating) return false;
-      if (p.basePrice > filters.maxPrice) return false;
+  const filteredProducts = useMemo(() => {
+    return products
+      .filter((p) => {
+        if (p.deletedAt) return false;
+        const shop = shopMap.get(p.shopId);
+        if (!shop || !shop.isActive || !p.isActive) return false;
+        if (filters.shopId && p.shopId !== filters.shopId) return false;
+        if (filters.city && shop.city !== filters.city) return false;
+        if (filters.categoryId && p.categoryId !== filters.categoryId) return false;
+        if (filters.brandId && p.brandId !== filters.brandId) return false;
+        if (filters.gender && p.gender !== filters.gender) return false;
+        if (filters.minRating > 0 && (shop.ratingAvg ?? 0) < filters.minRating) return false;
+        if (p.basePrice > filters.maxPrice) return false;
 
-      const attrs = p.attributes || {};
-      if (filters.frameMaterial && attrs.frame_material !== filters.frameMaterial) return false;
-      if (filters.frameShape && attrs.frame_shape !== filters.frameShape) return false;
-      if (filters.rimType && attrs.rim_type !== filters.rimType) return false;
-      if (filters.lensType && attrs.lens_type !== filters.lensType) return false;
-      if (filters.polarizedOnly && attrs.polarized !== true) return false;
-      if (filters.eyePowerFilter === 'power_supported' && !isEyePowerApplicable(p)) return false;
-      if (filters.eyePowerFilter === 'plano_only' && getProductEyePowerMode(p) !== 'plano') {
-        return false;
-      }
-      if (filters.lensCoatings.length > 0) {
-        const prodCoatings = attrs.lens_coatings || p.coatingTags || [];
-        if (!filters.lensCoatings.every((c) => prodCoatings.includes(c))) return false;
-      }
+        const attrs = p.attributes || {};
+        if (filters.frameMaterial && attrs.frame_material !== filters.frameMaterial) return false;
+        if (filters.frameShape && attrs.frame_shape !== filters.frameShape) return false;
+        if (filters.rimType && attrs.rim_type !== filters.rimType) return false;
+        if (filters.lensType && attrs.lens_type !== filters.lensType) return false;
+        if (filters.polarizedOnly && attrs.polarized !== true) return false;
+        if (filters.eyePowerFilter === 'power_supported' && !isEyePowerApplicable(p)) return false;
+        if (filters.eyePowerFilter === 'plano_only' && getProductEyePowerMode(p) !== 'plano') {
+          return false;
+        }
+        if (filters.lensCoatings.length > 0) {
+          const prodCoatings = attrs.lens_coatings || p.coatingTags || [];
+          if (!filters.lensCoatings.every((c) => prodCoatings.includes(c))) return false;
+        }
 
-      if (filters.search.trim()) {
-        const q = filters.search.trim().toLowerCase();
-        const brandName = brandMap.get(p.brandId)?.name.toLowerCase() ?? '';
-        const shopName = `${shop.nameEn} ${shop.nameAr}`.toLowerCase();
-        const hay = `${p.nameEn} ${p.nameAr} ${p.sku} ${brandName} ${shopName}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    })
-    .sort((a, b) => {
-      if (sortBy === 'price_asc') return a.basePrice - b.basePrice;
-      if (sortBy === 'price_desc') return b.basePrice - a.basePrice;
-      return Number(Boolean(b.isFeatured)) - Number(Boolean(a.isFeatured));
-    });
+        if (filters.search.trim()) {
+          const brandName = brandMap.get(p.brandId)?.name ?? '';
+          const matched = containsNormalizedQuery(
+            [p.nameEn, p.nameAr, p.sku, p.barcode, brandName, shop.nameEn, shop.nameAr]
+              .filter(Boolean)
+              .join(' '),
+            filters.search
+          );
+          if (!matched) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        if (sortBy === 'price_asc') return a.basePrice - b.basePrice;
+        if (sortBy === 'price_desc') return b.basePrice - a.basePrice;
+        return Number(Boolean(b.isFeatured)) - Number(Boolean(a.isFeatured));
+      });
+  }, [products, shopMap, brandMap, filters, sortBy]);
 
   const activeFilterCount =
     (filters.city ? 1 : 0) +
@@ -144,92 +152,26 @@ export function MarketplaceView({
 
   return (
     <div className="bg-white">
-      {/* Editorial Split Hero */}
-      <section className="border-b border-zinc-200 bg-zinc-50/70">
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-8 py-10 lg:py-14">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-stretch">
-            <div className="lg:col-span-6 flex flex-col justify-between py-2">
-              <div>
-                <p className="text-xs font-semibold tracking-wide text-[#0B4A6F] mb-3">
-                  {dict.heroKicker}
-                </p>
-                <h1
-                  className="font-display text-4xl sm:text-5xl font-semibold text-[#0B4A6F] leading-[1.1] tracking-tight mb-5"
-                  style={{ textWrap: 'balance' }}
-                >
-                  {dict.heroTitle}
-                </h1>
-                <p className="text-base text-zinc-700 leading-relaxed max-w-xl mb-8">
-                  {dict.heroSubtitle}
-                </p>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() =>
-                    document
-                      .getElementById('marketplace-catalog')
-                      ?.scrollIntoView({ behavior: 'smooth' })
-                  }
-                  className="px-6 py-3 rounded-lg bg-[#FF6845] text-[#111315] text-sm font-semibold hover:bg-[#F25430] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  {dict.heroCtaPrimary}
-                </button>
-                <button
-                  type="button"
-                  onClick={applySignaturePreset}
-                  className="px-4 py-3 rounded-lg border border-[#0B4A6F]/30 bg-white text-[#0B4A6F] text-xs font-semibold hover:border-[#FF6845] hover:bg-zinc-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  {dict.heroCtaPreset}
-                </button>
-              </div>
-            </div>
-
-            <div className="lg:col-span-6">
-              <div className="relative h-72 sm:h-96 lg:h-full min-h-[320px] rounded-xl overflow-hidden border border-zinc-200 bg-white">
-                <img
-                  src="/src/assets/images/hero_optical_atelier_1796152062555.jpg"
-                  alt="Optics Arabia optical boutique display"
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover"
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* 4-column Jordan Trust Strip */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-6 pt-10 mt-10 border-t border-zinc-200">
-            <div>
-              <p className="font-mono text-lg font-semibold text-[#0B4A6F] tabular-nums">
-                {shops.filter((s) => s.isVerified).length} {lang === 'ar' ? 'محلات' : 'Ateliers'}
-              </p>
-              <p className="text-xs text-zinc-600 mt-1">{dict.trustStores}</p>
-            </div>
-            <div>
-              <p className="font-mono text-lg font-semibold text-[#0B4A6F] tabular-nums">
-                {attributes.length} {lang === 'ar' ? 'خاصية' : 'Specs'}
-              </p>
-              <p className="text-xs text-zinc-600 mt-1">{dict.trustAttributes}</p>
-            </div>
-            <div>
-              <p className="font-mono text-lg font-semibold text-[#0B4A6F] tabular-nums">
-                CliQ / COD
-              </p>
-              <p className="text-xs text-zinc-600 mt-1">{dict.trustPayments}</p>
-            </div>
-            <div>
-              <p className="font-mono text-lg font-semibold text-[#0B4A6F] tabular-nums">
-                8.5% – 12%
-              </p>
-              <p className="text-xs text-zinc-600 mt-1">{dict.trustCommission}</p>
-            </div>
-          </div>
-        </div>
-      </section>
-
       {/* Main Catalog Workspace */}
-      <section id="marketplace-catalog" className="max-w-[1440px] mx-auto px-4 sm:px-8 py-10">
+      <section id="marketplace-catalog" className="max-w-[1440px] mx-auto px-4 sm:px-8 py-8">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-6 mb-6 border-b border-zinc-200">
+          <div>
+            <h1 className="font-display text-3xl font-semibold text-[#0B4A6F]">
+              {lang === 'ar' ? 'الكتالوج البصري في الأردن' : 'OptiJordan Optical Marketplace'}
+            </h1>
+            <p className="text-sm text-zinc-600 mt-1">
+              {dict.heroSubtitle}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={applySignaturePreset}
+            className="px-4 py-2 rounded-lg border border-[#0B4A6F]/30 bg-white text-[#0B4A6F] text-xs font-semibold hover:border-[#FF6845] hover:bg-zinc-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            {dict.heroCtaPreset}
+          </button>
+        </div>
+
         {/* Search & Sort Toolbar */}
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-6 mb-8 border-b border-zinc-200">
           <div className="relative flex-1 max-w-xl">
@@ -575,6 +517,11 @@ export function MarketplaceView({
                           src={product.imageUrl}
                           alt={lang === 'ar' ? product.nameAr : product.nameEn}
                           subtitle={dims ?? product.sku}
+                          categorySlug={category?.slug}
+                          frameShape={attrs.frame_shape}
+                          rimType={attrs.rim_type}
+                          productType={product.productType}
+                          lang={lang}
                         />
                       </button>
 
@@ -641,11 +588,11 @@ export function MarketplaceView({
                         <div className="pt-4 mt-4 border-t border-zinc-200 flex items-center justify-between gap-3">
                           <div className="flex items-baseline gap-2">
                             <span className="font-mono text-base font-semibold text-[#0B4A6F] tabular-nums">
-                              {product.basePrice.toFixed(3)} {dict.jod}
+                              {formatJOD(product.basePrice)} {dict.jod}
                             </span>
                             {product.compareAtPrice && product.compareAtPrice > product.basePrice && (
                               <span className="font-mono text-xs text-zinc-400 line-through tabular-nums">
-                                {product.compareAtPrice.toFixed(3)}
+                                {formatJOD(product.compareAtPrice)}
                               </span>
                             )}
                           </div>

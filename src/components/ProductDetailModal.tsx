@@ -8,6 +8,7 @@ import {
   EyePrescriptionSide,
   Language,
   OpticsAttribute,
+  Prescription,
   Product,
   ProductVariant,
   Review,
@@ -33,6 +34,7 @@ interface ProductDetailModalProps {
   attributeGroups: AttributeGroup[];
   attributes: OpticsAttribute[];
   reviews: Review[];
+  prescriptions?: Prescription[];
   isSignedIn: boolean;
   onClose: () => void;
   onAddToCart: (
@@ -53,6 +55,7 @@ export function ProductDetailModal({
   attributeGroups,
   attributes,
   reviews,
+  prescriptions = [],
   isSignedIn,
   onClose,
   onAddToCart,
@@ -110,6 +113,24 @@ export function ProductDetailModal({
   const [osAxis, setOsAxis] = useState<number>(prodAttrs.os_axis ?? 90);
   const [osAdd, setOsAdd] = useState<string>(prodAttrs.os_add || '+1.50');
   const [pdMm, setPdMm] = useState<number>(prodAttrs.pd_mm ?? 62);
+  const [selectedRxId, setSelectedRxId] = useState<string>('');
+
+  const applySavedRx = (rxId: string) => {
+    setSelectedRxId(rxId);
+    const rx = prescriptions.find((p) => p.id === rxId);
+    if (!rx) return;
+    setSelectedPowerMode('power');
+    setSameForBothEyes(false);
+    setOdSphere(rx.odSphere);
+    setOdCylinder(rx.odCylinder || '0.00');
+    setOdAxis(rx.odAxis ?? 90);
+    if (rx.odAdd) setOdAdd(rx.odAdd);
+    setOsSphere(rx.osSphere);
+    setOsCylinder(rx.osCylinder || '0.00');
+    setOsAxis(rx.osAxis ?? 90);
+    if (rx.osAdd) setOsAdd(rx.osAdd);
+    if (rx.pdMm) setPdMm(rx.pdMm);
+  };
 
   const selectedVariant = product.variants?.find((v) => v.id === selectedVariantId);
   const activePrice = selectedVariant?.price ?? product.basePrice;
@@ -175,6 +196,7 @@ export function ProductDetailModal({
       mode: 'power',
       rightEye,
       leftEye,
+      ...(selectedRxId ? { prescriptionId: selectedRxId } : {}),
     };
     if (showPd) {
       selection.pdMm = pdMm;
@@ -204,6 +226,12 @@ export function ProductDetailModal({
             <span className="font-medium text-zinc-800">{brand?.name ?? 'Optics Arabia'}</span>
             <span>/</span>
             <span className="font-mono tabular-nums">{selectedVariant?.sku || product.sku}</span>
+            {product.barcode && (
+              <>
+                <span>·</span>
+                <span className="font-mono text-[11px] tabular-nums">GTIN: {product.barcode}</span>
+              </>
+            )}
           </div>
           <button
             type="button"
@@ -223,6 +251,11 @@ export function ProductDetailModal({
                 src={product.imageUrl}
                 alt={lang === 'ar' ? product.nameAr : product.nameEn}
                 subtitle={product.sku}
+                categorySlug={product.categoryId}
+                frameShape={product.attributes?.frame_shape}
+                rimType={product.attributes?.rim_type}
+                productType={product.productType}
+                lang={lang}
               />
             </div>
 
@@ -383,6 +416,29 @@ export function ProductDetailModal({
 
                 {selectedPowerMode === 'power' && (
                   <div className="space-y-3 pt-1">
+                    {prescriptions.length > 0 && (
+                      <div className="bg-white border border-zinc-200 rounded-lg p-2.5">
+                        <label className="block text-[11px] font-medium text-[#0B4A6F] mb-1">
+                          {dict.savedRxLabel}
+                        </label>
+                        <select
+                          value={selectedRxId}
+                          onChange={(e) => applySavedRx(e.target.value)}
+                          className="w-full px-2.5 py-1.5 bg-white border border-zinc-200 rounded-md text-xs"
+                        >
+                          <option value="">
+                            {lang === 'ar'
+                              ? 'اختيار وصفة محفوظة للتعبئة التلقائية...'
+                              : 'Select a saved prescription to autofill...'}
+                          </option>
+                          {prescriptions.map((rx) => (
+                            <option key={rx.id} value={rx.id}>
+                              {rx.label} (OD {rx.odSphere} / OS {rx.osSphere})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
                     <label className="flex items-center gap-2 text-xs text-zinc-700 cursor-pointer">
                       <input
                         type="checkbox"

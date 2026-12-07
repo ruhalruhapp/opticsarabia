@@ -1,5 +1,18 @@
 import { useState } from 'react';
-import { Check, Copy, KeyRound, LogIn, ShieldCheck, Store, User, Users, X } from 'lucide-react';
+import {
+  Briefcase,
+  Check,
+  Copy,
+  Headphones,
+  KeyRound,
+  LogIn,
+  Package,
+  ShieldCheck,
+  Store,
+  User,
+  Users,
+  X,
+} from 'lucide-react';
 import { SAMPLE_CREDENTIALS, SampleCredential } from '../data/demoCredentials.ts';
 import { Language } from '../types/optics.ts';
 
@@ -62,7 +75,12 @@ export function AccessCredentialsModal({
 
   const roleIcon = (role: SampleCredential['role']) => {
     if (role === 'admin') return <ShieldCheck className="w-4 h-4 text-[#FF6845]" />;
+    if (role === 'support') return <Headphones className="w-4 h-4 text-[#0B4A6F]" />;
+    if (role === 'supplier_owner' || role === 'supplier_manager' || role === 'supplier_staff') {
+      return <Package className="w-4 h-4 text-[#FF6845]" />;
+    }
     if (role === 'shop_owner') return <Store className="w-4 h-4 text-[#0B4A6F]" />;
+    if (role === 'shop_manager') return <Briefcase className="w-4 h-4 text-[#0B4A6F]" />;
     if (role === 'shop_staff') return <Users className="w-4 h-4 text-[#0B4A6F]" />;
     return <User className="w-4 h-4 text-[#0B4A6F]" />;
   };

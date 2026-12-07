@@ -3,9 +3,9 @@ import {
   AlertCircle,
   Check,
   Database,
+  Download,
   MessageCircle,
   Plus,
-  ShieldCheck,
   Store,
   Trash2,
 } from 'lucide-react';
@@ -13,32 +13,59 @@ import { t } from '../data/i18n.ts';
 import { JORDAN_CITIES } from '../data/seedData.ts';
 import {
   moderateReview,
+  processRetailReturnRefund,
+  recordVerificationEvent,
   registerShop,
   removeProduct,
   resolveDispute,
   sanitizeId,
   saveProduct,
   seedDatabaseToFirestore,
+  submitBusinessDocument,
   updateLedgerStatus,
   updateOrderStatus,
+  updatePayoutStatus,
   updateShopSettings,
 } from '../services/firestoreService.ts';
 import {
   AttributeGroup,
+  AuditLog,
+  B2BOrder,
+  B2BOrderStatus,
   Brand,
+  BusinessCapabilityType,
+  BusinessDocument,
+  BusinessMembership,
+  BusinessPermissions,
+  BusinessSubscription,
+  BusinessVerificationEvent,
   Category,
+  CommissionAdjustment,
   CommissionLedger,
+  CommissionRule,
   Dispute,
   EyePowerMode,
+  InventoryMovement,
   Language,
   OpticsAttribute,
   Order,
   OrderStatus,
+  PaymentStatus,
+  Payout,
   Product,
   ProductAttributesMap,
+  ProductMaster,
+  ProductType,
+  ReturnRequest,
   Review,
+  ShippingZone,
   Shop,
+  SubscriptionPlan,
   UserProfile,
+  VerificationStatus,
+  WholesalePaymentRecord,
+  WholesalePaymentStatus,
+  WholesaleProduct,
 } from '../types/optics.ts';
 import {
   ADD_OPTIONS,
@@ -49,6 +76,18 @@ import {
   PD_OPTIONS,
   SPHERE_OPTIONS,
 } from '../utils/eyePower.ts';
+import {
+  formatAmmanDateTime,
+  formatJOD,
+  getRetailStatusLabel,
+  isBusinessApproved,
+  roundJOD,
+} from '../utils/jordanOptics.ts';
+import { AdminEnterpriseSections } from './portal/AdminEnterpriseSections.tsx';
+import { ShippingZonesEditor } from './portal/ShippingZonesEditor.tsx';
+import { StaffPermissionsSection } from './portal/StaffPermissionsSection.tsx';
+import { VerificationDocsSection } from './portal/VerificationDocsSection.tsx';
+import { WholesaleSupplierSection } from './portal/WholesaleSupplierSection.tsx';
 
 interface ShopPortalViewProps {
   lang: Language;
@@ -61,9 +100,23 @@ interface ShopPortalViewProps {
   brands: Brand[];
   attributeGroups: AttributeGroup[];
   attributes: OpticsAttribute[];
+  productMasters: ProductMaster[];
   portalProducts: Product[];
   portalOrders: Order[];
   ledgerEntries: CommissionLedger[];
+  returns?: ReturnRequest[];
+  commissionAdjustments?: CommissionAdjustment[];
+  inventoryMovements?: InventoryMovement[];
+  wholesaleOffers: WholesaleProduct[];
+  b2bOrders: B2BOrder[];
+  memberships: BusinessMembership[];
+  businessDocs: BusinessDocument[];
+  verificationEvents: BusinessVerificationEvent[];
+  subscriptionPlans: SubscriptionPlan[];
+  businessSubscriptions: BusinessSubscription[];
+  auditLogs: AuditLog[];
+  commissionRules?: CommissionRule[];
+  payouts?: Payout[];
   disputes: Dispute[];
   adminReviews: Review[];
   onRequestSignIn: () => void;
@@ -76,12 +129,64 @@ interface ShopPortalViewProps {
   onDeleteProduct?: (productId: string) => Promise<void>;
   onUpdateOrderStatus?: (
     orderId: string,
-    updates: { status: OrderStatus; paymentStatus?: Order['paymentStatus']; trackingNumber?: string }
+    updates: {
+      status: OrderStatus;
+      paymentStatus?: Order['paymentStatus'];
+      trackingNumber?: string;
+    }
   ) => Promise<void>;
+  onProcessReturn?: (params: {
+    returnReq: ReturnRequest;
+    order: Order;
+    shop: Shop;
+    decision: 'approved' | 'rejected' | 'refunded';
+    actorId: string;
+    actorName: string;
+    shopNotes?: string;
+  }) => Promise<void>;
   onUpdateShopSettings?: (shopId: string, updates: Partial<Shop>) => Promise<void>;
   onUpdateLedgerStatus?: (
     ledgerId: string,
     status: 'pending' | 'invoiced' | 'settled'
+  ) => Promise<void>;
+  onSaveWholesaleOffer?: (offer: WholesaleProduct, isNew: boolean) => Promise<void>;
+  onDeleteWholesaleOffer?: (offerId: string) => Promise<void>;
+  onUpdateB2BOrderStatus?: (params: {
+    order: B2BOrder;
+    toStatus: B2BOrderStatus;
+    changedById: string;
+    changedByName: string;
+    notes?: string;
+    rejectionReason?: string;
+    trackingNumber?: string;
+    shippingMethod?: string;
+    expectedDeliveryAt?: string;
+  }) => Promise<void>;
+  onRecordB2BPayment?: (params: {
+    order: B2BOrder;
+    record: Omit<WholesalePaymentRecord, 'id' | 'wholesaleOrderId' | 'recordedAt'>;
+    nextPaymentStatus: WholesalePaymentStatus;
+  }) => Promise<void>;
+  onSaveMembership?: (membership: BusinessMembership, isNew: boolean) => Promise<void>;
+  onDeleteMembership?: (membershipId: string) => Promise<void>;
+  onSubmitBusinessDoc?: (
+    docData: Omit<BusinessDocument, 'id' | 'status' | 'createdAt'>
+  ) => Promise<BusinessDocument>;
+  onReviewBusinessDoc?: (
+    docId: string,
+    status: 'approved' | 'rejected',
+    reviewedById: string,
+    notes?: string
+  ) => Promise<void>;
+  onAddVerificationEvent?: (
+    event: Omit<BusinessVerificationEvent, 'id' | 'createdAt'>
+  ) => Promise<BusinessVerificationEvent>;
+  onAssignSubscription?: (sub: BusinessSubscription) => Promise<void>;
+  onSaveCommissionRule?: (rule: CommissionRule, isNew: boolean) => Promise<void>;
+  onCreatePayout?: (payout: Payout) => Promise<void>;
+  onUpdatePayoutStatus?: (
+    payoutId: string,
+    updates: { status: Payout['status']; method?: Payout['method']; reference?: string }
   ) => Promise<void>;
   onResolveDispute?: (
     disputeId: string,
@@ -92,7 +197,17 @@ interface ShopPortalViewProps {
   onSeedCatalog?: () => Promise<void>;
 }
 
-type PortalTab = 'overview' | 'products' | 'orders' | 'ledger' | 'settings' | 'admin';
+type PortalTab =
+  | 'overview'
+  | 'products'
+  | 'orders'
+  | 'ledger'
+  | 'wholesale_offers'
+  | 'wholesale_orders'
+  | 'staff'
+  | 'verification'
+  | 'settings'
+  | 'admin';
 
 export function ShopPortalView({
   lang,
@@ -105,9 +220,23 @@ export function ShopPortalView({
   brands,
   attributeGroups,
   attributes,
+  productMasters,
   portalProducts,
   portalOrders,
   ledgerEntries,
+  returns = [],
+  commissionAdjustments = [],
+  inventoryMovements = [],
+  wholesaleOffers,
+  b2bOrders,
+  memberships,
+  businessDocs,
+  verificationEvents,
+  subscriptionPlans,
+  businessSubscriptions,
+  auditLogs,
+  commissionRules = [],
+  payouts = [],
   disputes,
   adminReviews,
   onRequestSignIn,
@@ -117,35 +246,130 @@ export function ShopPortalView({
   onSaveProduct,
   onDeleteProduct,
   onUpdateOrderStatus,
+  onProcessReturn,
   onUpdateShopSettings,
   onUpdateLedgerStatus,
+  onSaveWholesaleOffer,
+  onDeleteWholesaleOffer,
+  onUpdateB2BOrderStatus,
+  onRecordB2BPayment,
+  onSaveMembership,
+  onDeleteMembership,
+  onSubmitBusinessDoc,
+  onReviewBusinessDoc,
+  onAddVerificationEvent,
+  onAssignSubscription,
+  onSaveCommissionRule,
+  onCreatePayout,
+  onUpdatePayoutStatus,
   onResolveDispute,
   onModerateReview,
   onSeedCatalog,
 }: ShopPortalViewProps) {
   const dict = t(lang);
-  const isStaff = userRole === 'shop_staff' && !isAdmin;
-  const availableShops = isAdmin ? allShops : ownerShops;
+  const isSupport = userRole === 'support' && !isAdmin;
+  const isStaff = (userRole === 'shop_staff' || userRole === 'supplier_staff') && !isAdmin;
+  const availableShops = isAdmin || isSupport ? allShops : ownerShops;
   const [selectedShopId, setSelectedShopId] = useState<string>(availableShops[0]?.id || '');
   const activeShop = availableShops.find((s) => s.id === selectedShopId) || availableShops[0];
 
-  const [tab, setTab] = useState<PortalTab>(isAdmin ? 'admin' : 'overview');
+  const activeCapabilities: BusinessCapabilityType[] = activeShop?.capabilities?.length
+    ? activeShop.capabilities
+    : ['retail_shop'];
+  const hasRetailCap = activeCapabilities.includes('retail_shop');
+  const hasWholesaleCap = activeCapabilities.includes('wholesale_supplier');
+
+  // Derive granular RBAC permissions from BusinessMembership or role
+  const matchedMembership = activeShop
+    ? memberships.find(
+        (m) =>
+          m.businessId === activeShop.id &&
+          m.isActive &&
+          (m.userId === user?.uid || m.userEmail.toLowerCase() === (user?.email || '').toLowerCase())
+      )
+    : undefined;
+
+  const permissions: BusinessPermissions = isAdmin
+    ? {
+        manageCatalog: true,
+        manageOrders: true,
+        manageWholesale: true,
+        manageStaff: true,
+        viewFinance: true,
+        manageSettings: true,
+      }
+    : isSupport
+      ? {
+          manageCatalog: false,
+          manageOrders: false,
+          manageWholesale: false,
+          manageStaff: false,
+          viewFinance: false,
+          manageSettings: false,
+        }
+      : matchedMembership
+        ? matchedMembership.permissions
+        : userRole === 'shop_manager' || userRole === 'supplier_manager'
+          ? {
+              manageCatalog: true,
+              manageOrders: true,
+              manageWholesale: true,
+              manageStaff: false,
+              viewFinance: true,
+              manageSettings: false,
+            }
+          : isStaff
+            ? {
+                manageCatalog: true,
+                manageOrders: true,
+                manageWholesale: false,
+                manageStaff: false,
+                viewFinance: false,
+                manageSettings: false,
+              }
+            : {
+                manageCatalog: true,
+                manageOrders: true,
+                manageWholesale: true,
+                manageStaff: true,
+                viewFinance: true,
+                manageSettings: true,
+              };
+
+  const defaultTab: PortalTab =
+    isAdmin || isSupport
+      ? 'admin'
+      : hasWholesaleCap && !hasRetailCap
+        ? 'wholesale_orders'
+        : 'overview';
+
+  const [tab, setTab] = useState<PortalTab>(defaultTab);
   const [busyMsg, setBusyMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Shop Onboarding Form State
+  // Shop / Supplier Onboarding Form State (dual capability)
   const [showRegisterShop, setShowRegisterShop] = useState(false);
   const [newShopNameEn, setNewShopNameEn] = useState('');
   const [newShopNameAr, setNewShopNameAr] = useState('');
+  const [newShopLegalEn, setNewShopLegalEn] = useState('');
+  const [newShopCapabilities, setNewShopCapabilities] = useState<BusinessCapabilityType[]>([
+    'retail_shop',
+  ]);
   const [newShopCity, setNewShopCity] = useState('Amman');
   const [newShopWhatsapp, setNewShopWhatsapp] = useState('96279');
   const [newShopEmail, setNewShopEmail] = useState('');
   const [newShopCliq, setNewShopCliq] = useState('');
+  const [newShopCrRef, setNewShopCrRef] = useState('');
 
   // Product Form State
   const [showProductForm, setShowProductForm] = useState(false);
   const [prodId, setProdId] = useState<string | null>(null);
+  const [prodMasterId, setProdMasterId] = useState<string>('');
   const [prodSku, setProdSku] = useState('');
+  const [prodBarcode, setProdBarcode] = useState('');
+  const [prodUnit, setProdUnit] = useState('piece');
+  const [prodType, setProdType] = useState<ProductType>('frame');
+  const [prodRequiresRx, setProdRequiresRx] = useState(false);
   const [prodNameEn, setProdNameEn] = useState('');
   const [prodNameAr, setProdNameAr] = useState('');
   const [prodDescEn, setProdDescEn] = useState('');
@@ -172,6 +396,10 @@ export function ShopPortalView({
     supports_add: false,
   });
 
+  // Order Tracking & Return Review State
+  const [orderTrackingDrafts, setOrderTrackingDrafts] = useState<Record<string, string>>({});
+  const [returnNotesDraft, setReturnNotesDraft] = useState<Record<string, string>>({});
+
   // Settings Draft State
   const [cliqAliasDraft, setCliqAliasDraft] = useState(activeShop?.cliqAlias || '');
   const [cliqIbanDraft, setCliqIbanDraft] = useState(activeShop?.cliqIban || '');
@@ -179,12 +407,21 @@ export function ShopPortalView({
   const [whatsappDraft, setWhatsappDraft] = useState(activeShop?.whatsapp || '');
   const [returnEnDraft, setReturnEnDraft] = useState(activeShop?.returnPolicyEn || '');
   const [thresholdDraft, setThresholdDraft] = useState(activeShop?.lowStockThreshold ?? 5);
+  const [regNumberDraft, setRegNumberDraft] = useState(activeShop?.registrationNumber || '');
+  const [taxNumberDraft, setTaxNumberDraft] = useState(activeShop?.taxNumber || '');
+  const [licenseNumberDraft, setLicenseNumberDraft] = useState(activeShop?.licenseNumber || '');
 
   useEffect(() => {
-    setTab(isAdmin ? 'admin' : 'overview');
+    setTab(
+      isAdmin || isSupport
+        ? 'admin'
+        : hasWholesaleCap && !hasRetailCap
+          ? 'wholesale_orders'
+          : 'overview'
+    );
     setShowRegisterShop(false);
     setShowProductForm(false);
-  }, [user?.uid, isAdmin, isStaff]);
+  }, [user?.uid, isAdmin, isSupport, isStaff]);
 
   useEffect(() => {
     if (activeShop) {
@@ -195,6 +432,9 @@ export function ShopPortalView({
       setWhatsappDraft(activeShop.whatsapp || '');
       setReturnEnDraft(activeShop.returnPolicyEn || '');
       setThresholdDraft(activeShop.lowStockThreshold ?? 5);
+      setRegNumberDraft(activeShop.registrationNumber || '');
+      setTaxNumberDraft(activeShop.taxNumber || '');
+      setLicenseNumberDraft(activeShop.licenseNumber || '');
     }
   }, [activeShop?.id]);
 
@@ -247,22 +487,29 @@ export function ShopPortalView({
 
   const handleCreateShop = async (e: React.FormEvent) => {
     e.preventDefault();
-    const slug = newShopNameEn
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '') || `shop-${Date.now()}`;
+    const slug =
+      newShopNameEn
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '') || `shop-${Date.now()}`;
+    const caps: BusinessCapabilityType[] =
+      newShopCapabilities.length > 0 ? newShopCapabilities : ['retail_shop'];
 
-    await runAction('Registering shop...', async () => {
+    await runAction('Registering business...', async () => {
       const doRegister = onRegisterShop ?? registerShop;
       const id = await doRegister({
         slug,
         ownerId: user.uid,
+        capabilities: caps,
+        legalNameEn: newShopLegalEn.trim() || newShopNameEn.trim(),
+        tradeNameEn: newShopNameEn.trim(),
         nameEn: newShopNameEn.trim(),
         nameAr: newShopNameAr.trim() || newShopNameEn.trim(),
         city: newShopCity,
         whatsapp: newShopWhatsapp.trim(),
         email: newShopEmail.trim() || user.email,
         cliqAlias: newShopCliq.trim() || undefined,
+        verificationStatus: 'pending',
         subscriptionPlan: 'basic',
         lowStockThreshold: 5,
         shippingZones: [
@@ -284,6 +531,28 @@ export function ShopPortalView({
           },
         ],
       });
+
+      if (newShopCrRef.trim()) {
+        await (onSubmitBusinessDoc ?? submitBusinessDocument)({
+          businessId: id,
+          documentType: 'commercial_registration',
+          fileName: `CR_${slug}.pdf`,
+          fileUrl: `https://docs.opticsarabia.jo/kyc/${slug}-cr.pdf`,
+          referenceNumber: newShopCrRef.trim(),
+          uploadedById: user.uid,
+          uploadedByName: user.fullName,
+          notes: 'Submitted during business onboarding.',
+        });
+      }
+      await (onAddVerificationEvent ?? recordVerificationEvent)({
+        businessId: id,
+        eventType: 'application_submitted',
+        toStatus: 'pending',
+        performedBy: user.uid,
+        performedByName: user.fullName,
+        notes: `New ${caps.join(' + ')} onboarding submitted.`,
+      });
+
       setSelectedShopId(id);
       setShowRegisterShop(false);
     });
@@ -303,8 +572,19 @@ export function ShopPortalView({
 
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeShop) return;
+    if (!activeShop || !permissions.manageCatalog) {
+      setErrorMsg('You do not have catalog management permissions for this business.');
+      return;
+    }
     const isNew = !prodId;
+    if (isNew && activePlan && activeSkuCount >= activePlan.maxProducts) {
+      setErrorMsg(
+        lang === 'ar'
+          ? `تم بلوغ الحد الأقصى للمنتجات (${activePlan.maxProducts} SKU) في خطة ${activeShop.subscriptionPlan}. يرجى الترقية.`
+          : `Catalog SKU limit reached (${activeSkuCount}/${activePlan.maxProducts}) on your ${activeShop.subscriptionPlan} plan. Upgrade subscription to add more SKUs.`
+      );
+      return;
+    }
     const id = prodId || sanitizeId(`prod_${activeShop.id}_${Date.now().toString(36)}`);
 
     const sanitizedAttrs: ProductAttributesMap = { ...prodAttrs };
@@ -352,9 +632,14 @@ export function ShopPortalView({
           id,
           shopId: activeShop.id,
           shopOwnerId: activeShop.ownerId,
+          productMasterId: prodMasterId || undefined,
           categoryId: prodCategoryId,
           brandId: prodBrandId,
+          productType: prodType,
+          requiresPrescription: prodRequiresRx || formEyePowerMode === 'power',
           sku: prodSku.trim() || `SKU-${Date.now().toString().slice(-4)}`,
+          barcode: prodBarcode.trim() || undefined,
+          unitOfMeasure: prodUnit.trim() || 'piece',
           nameEn: prodNameEn.trim(),
           nameAr: prodNameAr.trim() || prodNameEn.trim(),
           descriptionEn: prodDescEn.trim() || undefined,
@@ -371,12 +656,18 @@ export function ShopPortalView({
       );
       setShowProductForm(false);
       setProdId(null);
+      setProdMasterId('');
     });
   };
 
   const openEditProduct = (p: Product) => {
     setProdId(p.id);
+    setProdMasterId(p.productMasterId || '');
     setProdSku(p.sku);
+    setProdBarcode(p.barcode || '');
+    setProdUnit(p.unitOfMeasure || 'piece');
+    setProdType(p.productType || 'frame');
+    setProdRequiresRx(Boolean(p.requiresPrescription));
     setProdNameEn(p.nameEn);
     setProdNameAr(p.nameAr);
     setProdDescEn(p.descriptionEn || '');
@@ -392,38 +683,126 @@ export function ShopPortalView({
   const shopProducts = activeShop
     ? portalProducts.filter((p) => p.shopId === activeShop.id)
     : [];
+  const activeSkuCount = shopProducts.filter((p) => !p.deletedAt).length;
+  const activePlan = activeShop
+    ? subscriptionPlans.find((pl) => pl.code === activeShop.subscriptionPlan)
+    : undefined;
   const shopOrders = activeShop
     ? portalOrders.filter((o) => o.shopId === activeShop.id)
     : [];
   const shopLedger = activeShop
     ? ledgerEntries.filter((l) => l.shopId === activeShop.id)
     : [];
+  const shopPayouts = activeShop
+    ? payouts.filter((p) => p.businessId === activeShop.id)
+    : [];
+  const shopAdjustments = activeShop
+    ? commissionAdjustments.filter((a) => a.shopId === activeShop.id)
+    : [];
+  const shopReturns = activeShop
+    ? returns.filter((r) => r.shopId === activeShop.id)
+    : [];
+  const shopMovements = activeShop
+    ? inventoryMovements.filter((m) => m.shopId === activeShop.id)
+    : [];
+  const supplierOffers = activeShop
+    ? wholesaleOffers.filter(
+        (w) =>
+          w.supplierBusinessId === activeShop.id ||
+          w.supplierOwnerId === activeShop.ownerId
+      )
+    : [];
+  const supplierIncomingOrders = activeShop
+    ? b2bOrders.filter(
+        (o) =>
+          o.supplierBusinessId === activeShop.id ||
+          o.supplierOwnerId === activeShop.ownerId
+      )
+    : [];
+  const shopMemberships = activeShop
+    ? memberships.filter((m) => m.businessId === activeShop.id)
+    : [];
+  const shopDocs = activeShop
+    ? businessDocs.filter((d) => d.businessId === activeShop.id)
+    : [];
+  const shopVerEvents = activeShop
+    ? verificationEvents.filter((ev) => ev.businessId === activeShop.id)
+    : [];
 
   const shopGmv = shopOrders
-    .filter((o) => o.status !== 'cancelled')
+    .filter((o) => o.status !== 'cancelled' && o.status !== 'refunded')
     .reduce((acc, o) => acc + o.totalAmount, 0);
-  const shopCommissionTotal = shopLedger.reduce((acc, l) => acc + l.commissionAmount, 0);
+  const shopGrossCommission = shopLedger.reduce((acc, l) => acc + l.commissionAmount, 0);
+  const shopAdjustmentTotal = shopAdjustments.reduce((acc, a) => acc + a.adjustmentAmount, 0);
+  const shopCommissionTotal = roundJOD(shopGrossCommission + shopAdjustmentTotal);
   const lowStockCount = shopProducts.filter(
-    (p) => p.stockQuantity <= (activeShop?.lowStockThreshold ?? 5)
+    (p) => !p.deletedAt && p.stockQuantity <= (activeShop?.lowStockThreshold ?? 5)
   ).length;
 
   const platformGmv = ledgerEntries.reduce((acc, l) => acc + l.orderTotal, 0);
-  const platformCommission = ledgerEntries.reduce((acc, l) => acc + l.commissionAmount, 0);
+  const platformCommission = roundJOD(
+    ledgerEntries.reduce((acc, l) => acc + l.commissionAmount, 0) +
+      commissionAdjustments.reduce((acc, a) => acc + a.adjustmentAmount, 0)
+  );
 
-  const portalTabs: { id: PortalTab; label: string }[] = isStaff
-    ? [
-        { id: 'overview', label: lang === 'ar' ? 'نظرة عامة' : 'Overview' },
-        { id: 'products', label: lang === 'ar' ? 'المنتجات والمخصّصات' : 'Products & Inventory' },
-        { id: 'orders', label: lang === 'ar' ? 'الطلبات' : 'Orders' },
-      ]
-    : [
-        { id: 'overview', label: lang === 'ar' ? 'نظرة عامة' : 'Overview' },
-        { id: 'products', label: lang === 'ar' ? 'المنتجات والخصائص' : 'Products & Attributes' },
-        { id: 'orders', label: lang === 'ar' ? 'الطلبات' : 'Orders' },
-        { id: 'ledger', label: lang === 'ar' ? 'سجل العمولات' : 'Commission Ledger' },
-        { id: 'settings', label: lang === 'ar' ? 'الإعدادات والشحن' : 'Settings & Zones' },
-        ...(isAdmin ? [{ id: 'admin' as PortalTab, label: lang === 'ar' ? 'إدارة المنصة' : 'Admin Console' }] : []),
-      ];
+  const portalTabs: { id: PortalTab; label: string }[] = [
+    ...(activeShop && !isSupport
+      ? [
+          { id: 'overview' as PortalTab, label: lang === 'ar' ? 'نظرة عامة' : 'Overview' },
+          ...(hasRetailCap && permissions.manageCatalog
+            ? [
+                {
+                  id: 'products' as PortalTab,
+                  label: lang === 'ar' ? 'المنتجات والخصائص' : 'Products & Attributes',
+                },
+              ]
+            : []),
+          ...(hasRetailCap && permissions.manageOrders
+            ? [{ id: 'orders' as PortalTab, label: lang === 'ar' ? 'الطلبات' : 'Retail Orders' }]
+            : []),
+          ...(hasRetailCap && permissions.viewFinance
+            ? [
+                {
+                  id: 'ledger' as PortalTab,
+                  label: lang === 'ar' ? 'سجل العمولات' : 'Commission Ledger',
+                },
+              ]
+            : []),
+          ...(hasWholesaleCap && permissions.manageWholesale
+            ? [
+                { id: 'wholesale_offers' as PortalTab, label: dict.wholesaleCatalogTab },
+                { id: 'wholesale_orders' as PortalTab, label: dict.wholesaleOrdersTab },
+              ]
+            : []),
+          ...(permissions.manageStaff || isAdmin
+            ? [{ id: 'staff' as PortalTab, label: dict.staffTab }]
+            : []),
+          ...(permissions.manageSettings || isAdmin
+            ? [
+                { id: 'verification' as PortalTab, label: dict.verificationTab },
+                {
+                  id: 'settings' as PortalTab,
+                  label: lang === 'ar' ? 'الإعدادات والشحن' : 'Settings & Zones',
+                },
+              ]
+            : []),
+        ]
+      : []),
+    ...(isAdmin || isSupport
+      ? [
+          {
+            id: 'admin' as PortalTab,
+            label: isSupport
+              ? lang === 'ar'
+                ? 'مركز الدعم والتدقيق'
+                : 'Support & Audit Console'
+              : lang === 'ar'
+                ? 'إدارة المنصة'
+                : 'Admin Console',
+          },
+        ]
+      : []),
+  ];
 
   return (
     <div className="max-w-[1440px] mx-auto px-4 sm:px-8 py-10 space-y-8">
@@ -433,13 +812,17 @@ export function ShopPortalView({
           <p className="text-xs font-semibold text-[#0B4A6F] mb-1">
             {isAdmin
               ? dict.adminBadge
-              : isStaff
-                ? lang === 'ar'
-                  ? 'حساب موظف محل (صلاحيات محدودة)'
-                  : 'Shop Staff Console (Inventory & Orders)'
-                : lang === 'ar'
-                  ? 'بوابة التاجر'
-                  : 'Multi-Tenant Vendor Console'}
+              : isSupport
+                ? dict.supportBadge
+                : isStaff
+                  ? lang === 'ar'
+                    ? 'حساب موظف (صلاحيات تشغيلية)'
+                    : 'Business Staff Console (RBAC Controlled)'
+                  : hasWholesaleCap && !hasRetailCap
+                    ? dict.verifiedSupplier
+                    : lang === 'ar'
+                      ? 'بوابة التاجر والمورد'
+                      : 'Multi-Tenant Vendor & Supplier Console'}
           </p>
           <h1 className="font-display text-3xl font-semibold text-[#0B4A6F]">
             {activeShop
@@ -451,7 +834,7 @@ export function ShopPortalView({
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          {availableShops.length > 0 && (
+          {availableShops.length > 0 && !isSupport && (
             <select
               value={activeShop?.id || ''}
               onChange={(e) => {
@@ -475,14 +858,16 @@ export function ShopPortalView({
               ))}
             </select>
           )}
-          {!isStaff && (
+          {!isStaff && !isSupport && (
             <button
               type="button"
               onClick={() => setShowRegisterShop((v) => !v)}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-zinc-200 bg-white text-xs font-medium text-[#0B4A6F] hover:bg-zinc-50 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5 text-[#FF6845]" />
-              <span>{lang === 'ar' ? 'تسجيل محل جديد' : 'Register Optical Shop'}</span>
+              <span>
+                {lang === 'ar' ? 'تسجيل نشاط تجاري جديد' : 'Onboard Shop / Supplier'}
+              </span>
             </button>
           )}
         </div>
@@ -499,22 +884,55 @@ export function ShopPortalView({
         </div>
       )}
 
-      {/* Shop Registration Form */}
-      {!isStaff && (showRegisterShop || availableShops.length === 0) && (
+      {/* Dual-Capability Business Registration Form */}
+      {!isStaff && !isSupport && (showRegisterShop || availableShops.length === 0) && (
         <form
           onSubmit={handleCreateShop}
           className="bg-zinc-50 border border-zinc-200 rounded-xl p-6 space-y-4"
         >
-          <h2 className="text-base font-semibold text-[#0B4A6F]">
-            {lang === 'ar' ? 'طلب تسجيل محل بصريات في الأردن' : 'Onboard New Optical Shop (KYC Pending)'}
-          </h2>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-base font-semibold text-[#0B4A6F]">
+              {lang === 'ar'
+                ? 'طلب تسجيل محل بصريات أو مورد جملة في الأردن'
+                : 'Onboard Optical Business (Retail Shop / Wholesale Supplier · KYC)'}
+            </h2>
+            <div className="flex items-center gap-4 text-xs">
+              {(['retail_shop', 'wholesale_supplier'] as BusinessCapabilityType[]).map((cap) => (
+                <label key={cap} className="flex items-center gap-1.5 font-medium cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={newShopCapabilities.includes(cap)}
+                    onChange={(e) => {
+                      if (e.target.checked) {
+                        setNewShopCapabilities((prev) =>
+                          prev.includes(cap) ? prev : [...prev, cap]
+                        );
+                      } else {
+                        setNewShopCapabilities((prev) => prev.filter((c) => c !== cap));
+                      }
+                    }}
+                  />
+                  <span>
+                    {cap === 'retail_shop'
+                      ? lang === 'ar'
+                        ? 'محل تجزئة (Retail Shop)'
+                        : 'Retail Shop'
+                      : lang === 'ar'
+                        ? 'مورد جملة (Wholesale Supplier)'
+                        : 'Wholesale Supplier'}
+                  </span>
+                </label>
+              ))}
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <input
               type="text"
               required
               value={newShopNameEn}
               onChange={(e) => setNewShopNameEn(e.target.value)}
-              placeholder="Shop Name (English)"
+              placeholder="Trade Name (English)"
               className="px-3 py-2 bg-white border border-zinc-200 rounded-lg text-xs"
             />
             <input
@@ -522,7 +940,14 @@ export function ShopPortalView({
               required
               value={newShopNameAr}
               onChange={(e) => setNewShopNameAr(e.target.value)}
-              placeholder="اسم المحل (بالعربية)"
+              placeholder="الاسم التجاري (بالعربية)"
+              className="px-3 py-2 bg-white border border-zinc-200 rounded-lg text-xs"
+            />
+            <input
+              type="text"
+              value={newShopLegalEn}
+              onChange={(e) => setNewShopLegalEn(e.target.value)}
+              placeholder="Legal Entity Name (e.g. ... Co. LLC)"
               className="px-3 py-2 bg-white border border-zinc-200 rounded-lg text-xs"
             />
             <select
@@ -549,7 +974,7 @@ export function ShopPortalView({
               required
               value={newShopEmail}
               onChange={(e) => setNewShopEmail(e.target.value)}
-              placeholder="Shop Email"
+              placeholder="Business Email"
               className="px-3 py-2 bg-white border border-zinc-200 rounded-lg text-xs"
             />
             <input
@@ -559,18 +984,25 @@ export function ShopPortalView({
               placeholder="CliQ Alias (optional)"
               className="px-3 py-2 bg-white border border-zinc-200 rounded-lg text-xs font-mono"
             />
+            <input
+              type="text"
+              value={newShopCrRef}
+              onChange={(e) => setNewShopCrRef(e.target.value)}
+              placeholder="Commercial Reg / Syndicate # (optional)"
+              className="px-3 py-2 bg-white border border-zinc-200 rounded-lg text-xs font-mono md:col-span-2"
+            />
           </div>
           <button
             type="submit"
             className="px-5 py-2.5 rounded-lg bg-[#FF6845] text-[#111315] text-xs font-semibold hover:bg-[#F25430] cursor-pointer"
           >
-            {lang === 'ar' ? 'إرسال طلب التوثيق' : 'Submit Shop for Verification'}
+            {lang === 'ar' ? 'إرسال طلب التوثيق' : 'Submit Business for KYC Verification'}
           </button>
         </form>
       )}
 
       {/* Navigation Tabs */}
-      {(activeShop || isAdmin) && (
+      {(activeShop || isAdmin || isSupport) && (
         <div className="flex flex-wrap items-center gap-1.5 p-1 bg-zinc-100 border border-zinc-200 rounded-lg w-fit">
           {portalTabs.map((item) => (
             <button
@@ -592,14 +1024,22 @@ export function ShopPortalView({
       {/* TAB: OVERVIEW */}
       {tab === 'overview' && activeShop && (
         <div className="space-y-6">
-          <div className={`grid grid-cols-2 ${isStaff ? 'lg:grid-cols-3' : 'lg:grid-cols-4'} gap-4`}>
+          <div
+            className={`grid grid-cols-2 ${!permissions.viewFinance ? 'lg:grid-cols-3' : 'lg:grid-cols-4'} gap-4`}
+          >
             <div className="bg-white border border-zinc-200 rounded-xl p-5">
-              <p className="text-xs text-zinc-600">Shop GMV</p>
+              <p className="text-xs text-zinc-600">
+                {hasWholesaleCap && !hasRetailCap ? 'Wholesale B2B Volume' : 'Retail Shop GMV'}
+              </p>
               <p className="font-mono text-2xl font-semibold text-[#0B4A6F] mt-1 tabular-nums">
-                {shopGmv.toFixed(3)} {dict.jod}
+                {(hasWholesaleCap && !hasRetailCap
+                  ? supplierIncomingOrders.reduce((sum, o) => sum + o.totalAmount, 0)
+                  : shopGmv
+                ).toFixed(3)}{' '}
+                {dict.jod}
               </p>
             </div>
-            {!isStaff && (
+            {permissions.viewFinance && hasRetailCap && (
               <div className="bg-white border border-zinc-200 rounded-xl p-5">
                 <p className="text-xs text-zinc-600">
                   Commission ({activeShop.commissionRate}%)
@@ -610,34 +1050,53 @@ export function ShopPortalView({
               </div>
             )}
             <div className="bg-white border border-zinc-200 rounded-xl p-5">
-              <p className="text-xs text-zinc-600">Orders Routed</p>
+              <p className="text-xs text-zinc-600">
+                {hasWholesaleCap && !hasRetailCap ? 'Incoming B2B Orders' : 'Orders Routed'}
+              </p>
               <p className="font-mono text-2xl font-semibold text-zinc-900 mt-1 tabular-nums">
-                {shopOrders.length}
+                {hasWholesaleCap && !hasRetailCap
+                  ? supplierIncomingOrders.length
+                  : shopOrders.length}
               </p>
             </div>
             <div className="bg-white border border-zinc-200 rounded-xl p-5">
-              <p className="text-xs text-zinc-600">Low Stock Alerts</p>
+              <p className="text-xs text-zinc-600">
+                {hasWholesaleCap && !hasRetailCap ? 'Published Wholesale Offers' : 'Low Stock Alerts'}
+              </p>
               <p className="font-mono text-2xl font-semibold text-[#FF6845] mt-1 tabular-nums">
-                {lowStockCount}
+                {hasWholesaleCap && !hasRetailCap ? supplierOffers.length : lowStockCount}
               </p>
             </div>
           </div>
 
-          <div className="bg-zinc-50 border border-zinc-200 rounded-xl p-5 flex items-center justify-between">
+          <div className="bg-zinc-50 border border-zinc-200 rounded-xl p-5 flex flex-wrap items-center justify-between gap-3">
             <div className="text-xs space-y-1">
               <p className="font-semibold text-zinc-900">
                 Verification Status:{' '}
-                <span className={activeShop.isVerified ? 'text-[#0B4A6F]' : 'text-[#FF6845]'}>
-                  {activeShop.isVerified ? 'Verified Trade Partner' : 'Pending Admin KYC Approval'}
+                <span className={isBusinessApproved(activeShop) ? 'text-[#0B4A6F]' : 'text-[#FF6845]'}>
+                  {isBusinessApproved(activeShop)
+                    ? 'Verified Trade Partner'
+                    : `Status: ${activeShop.verificationStatus || 'pending'}`}
                 </span>
+                {' · '}
+                Capabilities: <span className="font-mono">{activeCapabilities.join(' + ')}</span>
               </p>
+              {!isBusinessApproved(activeShop) && (
+                <p className="text-amber-800 font-medium">
+                  {lang === 'ar'
+                    ? 'النشاط التجاري غير معتمد حالياً أو موقوف مؤقتاً — تم إيقاف استقبال طلبات التجزئة أو الجملة حتى اعتماد الإدارة.'
+                    : 'Business pending verification or suspended — new retail checkouts and wholesale offers are paused.'}
+                </p>
+              )}
               <p className="text-zinc-600">
                 {isStaff ? (
-                  <span>Role: Shop Staff (Order Processing &amp; Inventory Updates)</span>
+                  <span>Role: Business Staff (Catalog &amp; Order Execution)</span>
                 ) : (
                   <>
-                    Plan: <span className="uppercase font-mono">{activeShop.subscriptionPlan}</span> · CliQ:{' '}
-                    <span className="font-mono">{activeShop.cliqAlias || 'Not configured'}</span>
+                    Plan: <span className="uppercase font-mono">{activeShop.subscriptionPlan}</span>{' '}
+                    · CliQ: <span className="font-mono">{activeShop.cliqAlias || 'Not configured'}</span>
+                    {activeShop.registrationNumber ? ` · CR: ${activeShop.registrationNumber}` : ''}
+                    {activeShop.taxNumber ? ` · Tax: ${activeShop.taxNumber}` : ''}
                   </>
                 )}
               </p>
@@ -658,6 +1117,10 @@ export function ShopPortalView({
               onClick={() => {
                 setProdId(null);
                 setProdSku('');
+                setProdBarcode('');
+                setProdUnit('piece');
+                setProdType('frame');
+                setProdRequiresRx(false);
                 setProdNameEn('');
                 setProdNameAr('');
                 setProdDescEn('');
@@ -681,7 +1144,7 @@ export function ShopPortalView({
                 });
                 setShowProductForm((v) => !v);
               }}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#FF6845] text-[#111315] text-xs font-semibold hover:bg-[#F25430] cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#FF6845] text-[#111315] text-xs font-semibold hover:bg-[#F25430] whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>{lang === 'ar' ? 'إضافة منتج بصري' : 'Add Optical Product'}</span>
@@ -693,9 +1156,43 @@ export function ShopPortalView({
               onSubmit={handleSaveProduct}
               className="bg-zinc-50 border border-zinc-200 rounded-xl p-6 space-y-5"
             >
-              <h3 className="text-sm font-semibold text-[#0B4A6F]">
-                {prodId ? 'Edit Optical Product' : 'Create Optical Product with Normalized Attributes'}
-              </h3>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h3 className="text-sm font-semibold text-[#0B4A6F]">
+                  {prodId ? 'Edit Optical Product' : 'Create Optical Product with Normalized Attributes'}
+                </h3>
+                {productMasters.length > 0 && (
+                  <select
+                    value={prodMasterId}
+                    onChange={(e) => {
+                      const mid = e.target.value;
+                      setProdMasterId(mid);
+                      const pm = productMasters.find((m) => m.id === mid);
+                      if (pm) {
+                        setProdCategoryId(pm.categoryId);
+                        setProdBrandId(pm.brandId);
+                        if (!prodNameEn) setProdNameEn(pm.nameEn);
+                        if (!prodNameAr) setProdNameAr(pm.nameAr);
+                        if (!prodSku) setProdSku(pm.modelCode);
+                        if (pm.attributes) {
+                          setProdAttrs((prev) => ({ ...prev, ...pm.attributes }));
+                        }
+                      }
+                    }}
+                    className="px-3 py-1.5 bg-white border border-zinc-200 rounded-lg text-xs"
+                  >
+                    <option value="">
+                      {lang === 'ar'
+                        ? 'اختيار نموذج منتج قياسي (ProductMaster)...'
+                        : 'Apply ProductMaster Template (Optional)...'}
+                    </option>
+                    {productMasters.map((pm) => (
+                      <option key={pm.id} value={pm.id}>
+                        {pm.modelCode} — {lang === 'ar' ? pm.nameAr : pm.nameEn}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
 
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                 <input
@@ -816,6 +1313,45 @@ export function ShopPortalView({
                   placeholder="Description (English)"
                   className="px-3 py-2 bg-white border border-zinc-200 rounded-lg text-xs"
                 />
+                <input
+                  type="text"
+                  value={prodBarcode}
+                  onChange={(e) => setProdBarcode(e.target.value)}
+                  placeholder="GTIN / Barcode (e.g. 625100100101)"
+                  className="px-3 py-2 bg-white border border-zinc-200 rounded-lg text-xs font-mono"
+                />
+                <select
+                  value={prodType}
+                  onChange={(e) => setProdType(e.target.value as ProductType)}
+                  className="px-3 py-2 bg-white border border-zinc-200 rounded-lg text-xs"
+                >
+                  <option value="frame">Type: Frame / Eyeglasses</option>
+                  <option value="sunglasses">Type: Sunglasses</option>
+                  <option value="contact_lens">Type: Contact Lens</option>
+                  <option value="lens">Type: Prescription Lens</option>
+                  <option value="reader">Type: Reading Glasses</option>
+                  <option value="accessory">Type: Accessory</option>
+                  <option value="case">Type: Case</option>
+                  <option value="solution">Type: Lens Solution</option>
+                  <option value="service">Type: Optical Service</option>
+                </select>
+                <div className="flex items-center gap-3">
+                  <input
+                    type="text"
+                    value={prodUnit}
+                    onChange={(e) => setProdUnit(e.target.value)}
+                    placeholder="Unit (piece / box / pair)"
+                    className="w-28 px-3 py-2 bg-white border border-zinc-200 rounded-lg text-xs"
+                  />
+                  <label className="flex items-center gap-1.5 text-xs text-zinc-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={prodRequiresRx}
+                      onChange={(e) => setProdRequiresRx(e.target.checked)}
+                    />
+                    <span>Requires Rx</span>
+                  </label>
+                </div>
               </div>
 
               {/* Eye Power & Prescription Data Entry (Hidden for Accessories & Colored Contact Lenses) */}
@@ -1311,7 +1847,7 @@ export function ShopPortalView({
             <table className="w-full text-xs">
               <thead className="bg-zinc-50 border-b border-zinc-200 text-zinc-800">
                 <tr>
-                  <th className="text-start px-4 py-3 font-medium">SKU</th>
+                  <th className="text-start px-4 py-3 font-medium">SKU / GTIN</th>
                   <th className="text-start px-4 py-3 font-medium">Product</th>
                   <th className="text-start px-4 py-3 font-medium">Optical Specs &amp; Power</th>
                   <th className="text-end px-4 py-3 font-medium">Price JOD</th>
@@ -1347,10 +1883,20 @@ export function ShopPortalView({
                       : null;
 
                   return (
-                    <tr key={p.id} className="hover:bg-zinc-50">
-                      <td className="px-4 py-3 font-mono text-zinc-700">{p.sku}</td>
+                    <tr key={p.id} className={`hover:bg-zinc-50 ${p.deletedAt ? 'opacity-60' : ''}`}>
+                      <td className="px-4 py-3 font-mono text-zinc-700">
+                        <div>{p.sku}</div>
+                        {p.barcode && (
+                          <div className="text-[10px] text-zinc-500">GTIN {p.barcode}</div>
+                        )}
+                      </td>
                       <td className="px-4 py-3 font-medium text-zinc-900">
-                        {lang === 'ar' ? p.nameAr : p.nameEn}
+                        <div>{lang === 'ar' ? p.nameAr : p.nameEn}</div>
+                        {p.deletedAt && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-zinc-200 text-zinc-700">
+                            Archived
+                          </span>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-zinc-600 font-mono">
                         <div>
@@ -1376,7 +1922,7 @@ export function ShopPortalView({
                               : ''
                           }
                         >
-                          {p.stockQuantity}
+                          {p.stockQuantity} {p.unitOfMeasure || ''}
                         </span>
                       </td>
                       <td className="px-4 py-3 text-end space-x-2">
@@ -1388,17 +1934,37 @@ export function ShopPortalView({
                           Edit
                         </button>
                         {!isStaff && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              runAction('Deleting product...', () =>
-                                (onDeleteProduct ?? removeProduct)(p.id)
-                              )
-                            }
-                            className="text-red-600 hover:underline inline-flex items-center cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                runAction(p.deletedAt ? 'Restoring product...' : 'Archiving product...', () =>
+                                  (onSaveProduct ?? saveProduct)(
+                                    {
+                                      ...p,
+                                      isActive: Boolean(p.deletedAt),
+                                      deletedAt: p.deletedAt ? undefined : new Date().toISOString(),
+                                    },
+                                    false
+                                  )
+                                )
+                              }
+                              className="text-zinc-700 hover:underline cursor-pointer"
+                            >
+                              {p.deletedAt ? 'Restore' : 'Archive'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                runAction('Deleting product...', () =>
+                                  (onDeleteProduct ?? removeProduct)(p.id)
+                                )
+                              }
+                              className="text-red-600 hover:underline inline-flex items-center cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </>
                         )}
                       </td>
                     </tr>
@@ -1407,372 +1973,854 @@ export function ShopPortalView({
               </tbody>
             </table>
           </div>
+
+          {/* Inventory Movements Ledger */}
+          <div className="bg-white border border-zinc-200 rounded-xl overflow-x-auto">
+            <div className="px-5 py-3.5 border-b border-zinc-200">
+              <h3 className="text-sm font-semibold text-[#0B4A6F]">
+                {lang === 'ar' ? 'سجل حركات المخزون' : 'Inventory Movements Audit'} ({shopMovements.length})
+              </h3>
+            </div>
+            <table className="w-full text-xs">
+              <thead className="bg-zinc-50 border-b border-zinc-200 text-zinc-800">
+                <tr>
+                  <th className="text-start px-4 py-2.5 font-medium">When (Amman)</th>
+                  <th className="text-start px-4 py-2.5 font-medium">SKU / Product</th>
+                  <th className="text-start px-4 py-2.5 font-medium">Type</th>
+                  <th className="text-end px-4 py-2.5 font-medium">Delta</th>
+                  <th className="text-end px-4 py-2.5 font-medium">Stock After</th>
+                  <th className="text-start px-4 py-2.5 font-medium">Reference / Notes</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-200">
+                {shopMovements.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-6 text-center text-zinc-500">
+                      No inventory movements logged yet.
+                    </td>
+                  </tr>
+                ) : (
+                  shopMovements.map((mov) => (
+                    <tr key={mov.id}>
+                      <td className="px-4 py-2.5 font-mono text-[11px] text-zinc-500">
+                        {formatAmmanDateTime(mov.createdAt, lang)}
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <span className="font-mono text-zinc-700">{mov.sku}</span> · {mov.productName}
+                      </td>
+                      <td className="px-4 py-2.5 font-mono text-[#0B4A6F]">{mov.movementType}</td>
+                      <td
+                        className={`px-4 py-2.5 text-end font-mono font-semibold ${
+                          mov.quantityDelta >= 0 ? 'text-emerald-700' : 'text-red-700'
+                        }`}
+                      >
+                        {mov.quantityDelta >= 0 ? `+${mov.quantityDelta}` : mov.quantityDelta}
+                      </td>
+                      <td className="px-4 py-2.5 text-end font-mono">{mov.newStock}</td>
+                      <td className="px-4 py-2.5 text-zinc-600">
+                        {mov.referenceNumber ? `${mov.referenceNumber} · ` : ''}
+                        {mov.notes || ''}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
-      {/* TAB: ORDERS */}
+      {/* TAB: ORDERS & RETURNS */}
       {tab === 'orders' && activeShop && (
-        <div className="bg-white border border-zinc-200 rounded-xl overflow-x-auto">
-          <table className="w-full text-xs">
-            <thead className="bg-zinc-50 border-b border-zinc-200 text-zinc-800">
-              <tr>
-                <th className="text-start px-4 py-3 font-medium">Order #</th>
-                <th className="text-start px-4 py-3 font-medium">Customer</th>
-                <th className="text-start px-4 py-3 font-medium">City, Payment &amp; Eye Power</th>
-                <th className="text-end px-4 py-3 font-medium">Total JOD</th>
-                <th className="text-start px-4 py-3 font-medium">Workflow Status</th>
-                <th className="text-end px-4 py-3 font-medium">WhatsApp</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-zinc-200">
-              {shopOrders.length === 0 ? (
+        <div className="space-y-6">
+          <div className="bg-white border border-zinc-200 rounded-xl overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead className="bg-zinc-50 border-b border-zinc-200 text-zinc-800">
                 <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-zinc-600">
-                    No customer orders routed to this shop yet.
-                  </td>
+                  <th className="text-start px-4 py-3 font-medium">Order #</th>
+                  <th className="text-start px-4 py-3 font-medium">Customer</th>
+                  <th className="text-start px-4 py-3 font-medium">City, Payment &amp; Eye Power</th>
+                  <th className="text-end px-4 py-3 font-medium">Total JOD</th>
+                  <th className="text-start px-4 py-3 font-medium">Workflow &amp; Tracking</th>
+                  <th className="text-end px-4 py-3 font-medium">WhatsApp</th>
                 </tr>
-              ) : (
-                shopOrders.map((ord) => (
-                  <tr key={ord.id}>
-                    <td className="px-4 py-3 font-mono font-semibold text-zinc-900">
-                      {ord.orderNumber}
-                    </td>
-                    <td className="px-4 py-3">
-                      <p className="font-medium text-zinc-900">{ord.customerName}</p>
-                      <p className="text-zinc-600 font-mono">{ord.customerPhone}</p>
-                    </td>
-                    <td className="px-4 py-3 text-zinc-700">
-                      <div>
-                        {ord.customerCity} · <span className="uppercase font-mono">{ord.paymentMethod}</span>
-                      </div>
-                      {ord.notes && (
-                        <p className="font-mono text-[11px] text-[#0B4A6F] mt-0.5 max-w-md break-words">
-                          {ord.notes}
-                        </p>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-end font-mono tabular-nums font-semibold">
-                      {ord.totalAmount.toFixed(3)}
-                    </td>
-                    <td className="px-4 py-3">
-                      <select
-                        value={ord.status}
-                        disabled={ord.status === 'delivered' || ord.status === 'cancelled'}
-                        onChange={(e) =>
-                          runAction('Updating order status...', () =>
-                            (onUpdateOrderStatus ?? updateOrderStatus)(ord.id, {
-                              status: e.target.value as OrderStatus,
-                              paymentStatus:
-                                e.target.value === 'delivered' ? 'paid' : ord.paymentStatus,
-                            })
-                          )
-                        }
-                        className="px-2.5 py-1.5 bg-white border border-zinc-200 rounded-lg text-xs"
-                      >
-                        <option value="pending">pending (New)</option>
-                        <option value="confirmed">confirmed</option>
-                        <option value="processing">processing (Preparing)</option>
-                        <option value="shipped">shipped</option>
-                        <option value="delivered">delivered</option>
-                        <option value="cancelled">cancelled</option>
-                      </select>
-                    </td>
-                    <td className="px-4 py-3 text-end">
-                      <a
-                        href={`https://wa.me/${ord.customerPhone.replace(/\D/g, '')}?text=${encodeURIComponent(
-                          `Hello ${ord.customerName}, update from ${activeShop.nameEn}: Order ${ord.orderNumber} is now ${ord.status}.`
-                        )}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-emerald-700 font-medium hover:underline"
-                      >
-                        <MessageCircle className="w-3.5 h-3.5" />
-                        <span>Notify</span>
-                      </a>
+              </thead>
+              <tbody className="divide-y divide-zinc-200">
+                {shopOrders.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-8 text-center text-zinc-600">
+                      No customer orders routed to this shop yet.
                     </td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+                ) : (
+                  shopOrders.map((ord) => (
+                    <tr key={ord.id}>
+                      <td className="px-4 py-3 font-mono font-semibold text-zinc-900">
+                        <div>{ord.orderNumber}</div>
+                        <div className="text-[11px] font-normal text-[#0B4A6F]">
+                          {getRetailStatusLabel(ord.status, lang)}
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        <p className="font-medium text-zinc-900">{ord.customerName}</p>
+                        <p className="text-zinc-600 font-mono">{ord.customerPhone}</p>
+                      </td>
+                      <td className="px-4 py-3 text-zinc-700">
+                        <div>
+                          {ord.customerCity} · <span className="uppercase font-mono">{ord.paymentMethod}</span>{' '}
+                          ({ord.paymentStatus})
+                        </div>
+                        {ord.promoCode && (
+                          <div className="text-[11px] font-mono text-emerald-700">
+                            Promo {ord.promoCode} (−{formatJOD(ord.discountAmount || 0, lang)})
+                          </div>
+                        )}
+                        {ord.notes && (
+                          <p className="font-mono text-[11px] text-[#0B4A6F] mt-0.5 max-w-md break-words">
+                            {ord.notes}
+                          </p>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 text-end font-mono tabular-nums font-semibold">
+                        <div>{ord.totalAmount.toFixed(3)}</div>
+                        {ord.taxAmount !== undefined && (
+                          <div className="text-[10px] font-normal text-zinc-500">
+                            VAT {ord.taxAmount.toFixed(3)}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <select
+                            value={ord.status}
+                            disabled={
+                              !permissions.manageOrders ||
+                              ord.status === 'refunded' ||
+                              ord.status === 'cancelled'
+                            }
+                            onChange={(e) => {
+                              const nextSt = e.target.value as OrderStatus;
+                              const nextPayment: PaymentStatus =
+                                nextSt === 'delivered' || nextSt === 'completed'
+                                  ? ord.paymentMethod === 'cod'
+                                    ? 'cod_collected'
+                                    : 'paid'
+                                  : ord.paymentStatus;
+                              runAction('Updating order status...', () =>
+                                (onUpdateOrderStatus ?? updateOrderStatus)(ord.id, {
+                                  status: nextSt,
+                                  paymentStatus: nextPayment,
+                                  trackingNumber:
+                                    orderTrackingDrafts[ord.id]?.trim() || ord.trackingNumber,
+                                })
+                              );
+                            }}
+                            className="px-2.5 py-1.5 bg-white border border-zinc-200 rounded-lg text-xs"
+                          >
+                            <option value="pending">pending (New)</option>
+                            <option value="confirmed">confirmed</option>
+                            <option value="preparing">preparing</option>
+                            <option value="processing">processing (Lab)</option>
+                            <option value="shipped">shipped</option>
+                            <option value="out_for_delivery">out_for_delivery (Jordan Courier)</option>
+                            <option value="delivered">delivered</option>
+                            <option value="completed">completed</option>
+                            <option value="return_requested">return_requested</option>
+                            <option value="returned">returned</option>
+                            <option value="refunded">refunded</option>
+                            <option value="cancelled">cancelled</option>
+                          </select>
+                          <input
+                            type="text"
+                            value={orderTrackingDrafts[ord.id] ?? ord.trackingNumber ?? ''}
+                            onChange={(e) =>
+                              setOrderTrackingDrafts((prev) => ({
+                                ...prev,
+                                [ord.id]: e.target.value,
+                              }))
+                            }
+                            placeholder="Tracking #"
+                            className="w-28 px-2 py-1.5 bg-zinc-50 border border-zinc-200 rounded-lg text-[11px] font-mono"
+                          />
+                        </div>
+                      </td>
+                      <td className="px-4 py-3 text-end">
+                        <a
+                          href={`https://wa.me/${ord.customerPhone.replace(/\D/g, '')}?text=${encodeURIComponent(
+                            `Hello ${ord.customerName}, update from ${activeShop.nameEn}: Order ${ord.orderNumber} is now ${ord.status}.`
+                          )}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-emerald-700 font-medium hover:underline whitespace-nowrap shrink-0"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
+                          <span>Notify</span>
+                        </a>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Shop Returns & Refunds Approval Queue */}
+          <div className="bg-white border border-zinc-200 rounded-xl p-5 space-y-4">
+            <h3 className="text-sm font-semibold text-[#0B4A6F]">
+              {lang === 'ar' ? 'طلبات الإرجاع والاسترداد' : 'Returns & Refunds Queue'} ({shopReturns.length})
+            </h3>
+            {shopReturns.length === 0 ? (
+              <p className="text-xs text-zinc-600">No retail return requests for this shop.</p>
+            ) : (
+              <div className="space-y-3">
+                {shopReturns.map((ret) => {
+                  const matchedOrder = shopOrders.find((o) => o.id === ret.orderId);
+                  return (
+                    <div
+                      key={ret.id}
+                      className="p-4 rounded-lg bg-zinc-50 border border-zinc-200 flex flex-wrap items-center justify-between gap-4 text-xs"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono font-semibold text-[#0B4A6F]">
+                            {ret.orderNumber}
+                          </span>
+                          <span className="px-2 py-0.5 rounded bg-white border border-zinc-200 font-semibold capitalize">
+                            {ret.status}
+                          </span>
+                          <span className="font-mono text-zinc-600">
+                            Refund: {formatJOD(ret.requestedRefundAmount, lang)}
+                          </span>
+                        </div>
+                        <p className="text-zinc-800">
+                          {ret.customerName} · Condition: <span className="font-mono">{ret.itemCondition}</span> ·{' '}
+                          {ret.restockItems ? 'Restock ON' : 'Damaged/No Restock'}
+                        </p>
+                        <p className="text-zinc-600">{ret.reason}</p>
+                      </div>
+
+                      {ret.status === 'requested' && matchedOrder && permissions.manageOrders && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <input
+                            type="text"
+                            value={returnNotesDraft[ret.id] || ''}
+                            onChange={(e) =>
+                              setReturnNotesDraft((prev) => ({ ...prev, [ret.id]: e.target.value }))
+                            }
+                            placeholder="Shop inspection note..."
+                            className="px-2.5 py-1.5 bg-white border border-zinc-200 rounded text-xs"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              runAction('Approving return & issuing credit note...', () =>
+                                (onProcessReturn ?? processRetailReturnRefund)({
+                                  returnReq: ret,
+                                  order: matchedOrder,
+                                  shop: activeShop,
+                                  decision: 'refunded',
+                                  actorId: user.uid,
+                                  actorName: user.fullName,
+                                  shopNotes:
+                                    returnNotesDraft[ret.id]?.trim() ||
+                                    'Return inspected and refunded with commission reversal.',
+                                })
+                              )
+                            }
+                            className="px-3 py-1.5 rounded-lg bg-[#0B4A6F] text-white font-semibold hover:bg-[#083854] whitespace-nowrap shrink-0 cursor-pointer"
+                          >
+                            Approve &amp; Refund
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              runAction('Rejecting return request...', () =>
+                                (onProcessReturn ?? processRetailReturnRefund)({
+                                  returnReq: ret,
+                                  order: matchedOrder,
+                                  shop: activeShop,
+                                  decision: 'rejected',
+                                  actorId: user.uid,
+                                  actorName: user.fullName,
+                                  shopNotes:
+                                    returnNotesDraft[ret.id]?.trim() ||
+                                    'Return declined after inspection.',
+                                })
+                              )
+                            }
+                            className="px-3 py-1.5 rounded-lg border border-red-200 bg-red-50 text-red-700 font-semibold hover:bg-red-100 whitespace-nowrap shrink-0 cursor-pointer"
+                          >
+                            Reject
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
       )}
 
       {/* TAB: COMMISSION LEDGER */}
       {tab === 'ledger' && activeShop && !isStaff && (
-        <div className="bg-white border border-zinc-200 rounded-xl overflow-x-auto">
-          <table className="w-full text-xs">
-            <thead className="bg-zinc-50 border-b border-zinc-200 text-zinc-800">
-              <tr>
-                <th className="text-start px-4 py-3 font-medium">Order #</th>
-                <th className="text-start px-4 py-3 font-medium">Period</th>
-                <th className="text-end px-4 py-3 font-medium">Order Total</th>
-                <th className="text-end px-4 py-3 font-medium">Rate %</th>
-                <th className="text-end px-4 py-3 font-medium">Commission JOD</th>
-                <th className="text-end px-4 py-3 font-medium">Settlement</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-zinc-200">
-              {shopLedger.length === 0 ? (
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div className="bg-white border border-zinc-200 rounded-xl p-4">
+              <p className="text-xs text-zinc-600">Gross Commissions</p>
+              <p className="font-mono text-xl font-semibold text-zinc-900 mt-1">
+                {formatJOD(shopGrossCommission, lang)}
+              </p>
+            </div>
+            <div className="bg-white border border-zinc-200 rounded-xl p-4">
+              <p className="text-xs text-zinc-600">Cancellations &amp; Return Reversals</p>
+              <p className="font-mono text-xl font-semibold text-red-700 mt-1">
+                {formatJOD(shopAdjustmentTotal, lang)}
+              </p>
+            </div>
+            <div className="bg-white border border-zinc-200 rounded-xl p-4">
+              <p className="text-xs text-zinc-600">Net Payable Commission</p>
+              <p className="font-mono text-xl font-semibold text-[#0B4A6F] mt-1">
+                {formatJOD(shopCommissionTotal, lang)}
+              </p>
+            </div>
+          </div>
+
+          <div className="bg-white border border-zinc-200 rounded-xl overflow-x-auto">
+            <table className="w-full text-xs">
+              <thead className="bg-zinc-50 border-b border-zinc-200 text-zinc-800">
                 <tr>
-                  <td colSpan={6} className="px-4 py-8 text-center text-zinc-600">
-                    No commission ledger entries recorded yet.
-                  </td>
+                  <th className="text-start px-4 py-3 font-medium">Order #</th>
+                  <th className="text-start px-4 py-3 font-medium">Period</th>
+                  <th className="text-end px-4 py-3 font-medium">Order Total</th>
+                  <th className="text-end px-4 py-3 font-medium">Rate %</th>
+                  <th className="text-end px-4 py-3 font-medium">Commission JOD</th>
+                  <th className="text-end px-4 py-3 font-medium">Settlement</th>
                 </tr>
-              ) : (
-                shopLedger.map((led) => (
-                  <tr key={led.id}>
-                    <td className="px-4 py-3 font-mono text-zinc-900">
-                      {led.orderNumber || led.orderId}
-                    </td>
-                    <td className="px-4 py-3 font-mono text-zinc-600">{led.periodMonth}</td>
-                    <td className="px-4 py-3 text-end font-mono tabular-nums">
-                      {led.orderTotal.toFixed(3)}
-                    </td>
-                    <td className="px-4 py-3 text-end font-mono tabular-nums">
-                      {led.commissionRate.toFixed(2)}%
-                    </td>
-                    <td className="px-4 py-3 text-end font-mono font-semibold tabular-nums">
-                      {led.commissionAmount.toFixed(3)}
-                    </td>
-                    <td className="px-4 py-3 text-end capitalize font-semibold text-[#0B4A6F]">
-                      {led.status}
+              </thead>
+              <tbody className="divide-y divide-zinc-200">
+                {shopLedger.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-8 text-center text-zinc-600">
+                      No commission ledger entries recorded yet.
                     </td>
                   </tr>
-                ))
+                ) : (
+                  shopLedger.map((led) => (
+                    <tr key={led.id}>
+                      <td className="px-4 py-3 font-mono text-zinc-900">
+                        {led.orderNumber || led.orderId}
+                      </td>
+                      <td className="px-4 py-3 font-mono text-zinc-600">{led.periodMonth}</td>
+                      <td className="px-4 py-3 text-end font-mono tabular-nums">
+                        {led.orderTotal.toFixed(3)}
+                      </td>
+                      <td className="px-4 py-3 text-end font-mono tabular-nums">
+                        {led.commissionRate.toFixed(2)}%
+                      </td>
+                      <td className="px-4 py-3 text-end font-mono font-semibold tabular-nums">
+                        {led.commissionAmount.toFixed(3)}
+                      </td>
+                      <td className="px-4 py-3 text-end capitalize font-semibold text-[#0B4A6F]">
+                        {led.status}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          {shopAdjustments.length > 0 && (
+            <div className="bg-white border border-zinc-200 rounded-xl overflow-x-auto">
+              <div className="px-5 py-3 border-b border-zinc-200">
+                <h3 className="text-sm font-semibold text-[#0B4A6F]">
+                  Commission Adjustments ({shopAdjustments.length})
+                </h3>
+              </div>
+              <table className="w-full text-xs">
+                <thead className="bg-zinc-50 border-b border-zinc-200 text-zinc-800">
+                  <tr>
+                    <th className="text-start px-4 py-2.5 font-medium">Order #</th>
+                    <th className="text-start px-4 py-2.5 font-medium">Reason</th>
+                    <th className="text-start px-4 py-2.5 font-medium">Notes</th>
+                    <th className="text-end px-4 py-2.5 font-medium">Adjustment JOD</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-200">
+                  {shopAdjustments.map((adj) => (
+                    <tr key={adj.id}>
+                      <td className="px-4 py-2.5 font-mono">{adj.orderNumber}</td>
+                      <td className="px-4 py-2.5 font-mono">{adj.reason}</td>
+                      <td className="px-4 py-2.5 text-zinc-600">{adj.notes}</td>
+                      <td className="px-4 py-2.5 text-end font-mono font-semibold text-red-700">
+                        {adj.adjustmentAmount.toFixed(3)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* Monthly Commission Payout Statements */}
+          <div className="bg-white border border-zinc-200 rounded-xl overflow-x-auto">
+            <div className="px-5 py-3.5 border-b border-zinc-200 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-[#0B4A6F]">
+                {dict.payoutsTitle} ({shopPayouts.length})
+              </h3>
+              {shopPayouts.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const header = 'Period,GrossSales,GrossCommission,Adjustments,NetPayable,Status,Method,Reference\n';
+                    const rows = shopPayouts
+                      .map((p) =>
+                        [
+                          p.periodMonth,
+                          p.grossSales.toFixed(3),
+                          p.grossCommission.toFixed(3),
+                          p.adjustmentsTotal.toFixed(3),
+                          p.netPayable.toFixed(3),
+                          p.status,
+                          p.method || '',
+                          p.reference || '',
+                        ].join(',')
+                      )
+                      .join('\n');
+                    const blob = new Blob([header + rows], { type: 'text/csv;charset=utf-8' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `${activeShop.slug}-commission-statements.csv`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-zinc-200 bg-zinc-50 text-xs font-medium text-[#0B4A6F] hover:bg-zinc-100 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Export CSV</span>
+                </button>
               )}
-            </tbody>
-          </table>
+            </div>
+            <table className="w-full text-xs">
+              <thead className="bg-zinc-50 border-b border-zinc-200 text-zinc-800">
+                <tr>
+                  <th className="text-start px-4 py-2.5 font-medium">Period</th>
+                  <th className="text-end px-4 py-2.5 font-medium">Gross Sales</th>
+                  <th className="text-end px-4 py-2.5 font-medium">Commission</th>
+                  <th className="text-end px-4 py-2.5 font-medium">Adjustments</th>
+                  <th className="text-end px-4 py-2.5 font-medium">Net Payable</th>
+                  <th className="text-start px-4 py-2.5 font-medium">Status</th>
+                  <th className="text-end px-4 py-2.5 font-medium">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-zinc-200">
+                {shopPayouts.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="px-4 py-6 text-center text-zinc-500">
+                      No monthly settlement statements issued yet.
+                    </td>
+                  </tr>
+                ) : (
+                  shopPayouts.map((pay) => (
+                    <tr key={pay.id}>
+                      <td className="px-4 py-2.5 font-mono font-semibold text-zinc-900">
+                        {pay.periodMonth}
+                      </td>
+                      <td className="px-4 py-2.5 text-end font-mono tabular-nums">
+                        {pay.grossSales.toFixed(3)}
+                      </td>
+                      <td className="px-4 py-2.5 text-end font-mono tabular-nums">
+                        {pay.grossCommission.toFixed(3)}
+                      </td>
+                      <td className="px-4 py-2.5 text-end font-mono tabular-nums text-red-700">
+                        {pay.adjustmentsTotal.toFixed(3)}
+                      </td>
+                      <td className="px-4 py-2.5 text-end font-mono tabular-nums font-semibold text-[#0B4A6F]">
+                        {pay.netPayable.toFixed(3)} {dict.jod}
+                      </td>
+                      <td className="px-4 py-2.5 font-mono capitalize">
+                        <span>{pay.status}</span>
+                        {pay.reference ? ` (${pay.reference})` : ''}
+                      </td>
+                      <td className="px-4 py-2.5 text-end">
+                        {(pay.status === 'pending' || pay.status === 'invoiced') && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              runAction('Disputing statement...', () =>
+                                (onUpdatePayoutStatus ?? updatePayoutStatus)(pay.id, {
+                                  status: 'disputed',
+                                })
+                              )
+                            }
+                            className="text-xs font-medium text-red-700 hover:underline cursor-pointer"
+                          >
+                            Dispute Statement
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
-      {/* TAB: SETTINGS */}
-      {tab === 'settings' && activeShop && !isStaff && (
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            runAction('Saving shop settings...', () =>
-              (onUpdateShopSettings ?? updateShopSettings)(activeShop.id, {
-                cliqAlias: cliqAliasDraft,
-                cliqIban: cliqIbanDraft,
-                bankName: bankDraft,
-                whatsapp: whatsappDraft,
-                returnPolicyEn: returnEnDraft,
-                lowStockThreshold: Number(thresholdDraft),
-              })
-            );
-          }}
-          className="bg-white border border-zinc-200 rounded-xl p-6 max-w-2xl space-y-4"
-        >
-          <h2 className="text-base font-semibold text-[#0B4A6F]">
-            CliQ Payment, WhatsApp & Inventory Settings
-          </h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-xs text-zinc-700 mb-1">CliQ Alias</label>
-              <input
-                type="text"
-                value={cliqAliasDraft}
-                onChange={(e) => setCliqAliasDraft(e.target.value)}
-                className="w-full px-3 py-2 bg-white border border-zinc-200 rounded-lg text-xs font-mono"
-              />
-            </div>
-            <div>
-              <label className="block text-xs text-zinc-700 mb-1">Bank Name</label>
-              <input
-                type="text"
-                value={bankDraft}
-                onChange={(e) => setBankDraft(e.target.value)}
-                className="w-full px-3 py-2 bg-white border border-zinc-200 rounded-lg text-xs"
-              />
-            </div>
-            <div className="sm:col-span-2">
-              <label className="block text-xs text-zinc-700 mb-1">CliQ IBAN</label>
-              <input
-                type="text"
-                value={cliqIbanDraft}
-                onChange={(e) => setCliqIbanDraft(e.target.value)}
-                className="w-full px-3 py-2 bg-white border border-zinc-200 rounded-lg text-xs font-mono"
-              />
-            </div>
-            <div>
-              <label className="block text-xs text-zinc-700 mb-1">WhatsApp Business</label>
-              <input
-                type="text"
-                value={whatsappDraft}
-                onChange={(e) => setWhatsappDraft(e.target.value)}
-                className="w-full px-3 py-2 bg-white border border-zinc-200 rounded-lg text-xs font-mono"
-              />
-            </div>
-            <div>
-              <label className="block text-xs text-zinc-700 mb-1">Low Stock Threshold</label>
-              <input
-                type="number"
-                min={1}
-                value={thresholdDraft}
-                onChange={(e) => setThresholdDraft(Number(e.target.value))}
-                className="w-full px-3 py-2 bg-white border border-zinc-200 rounded-lg text-xs font-mono"
-              />
-            </div>
-            <div className="sm:col-span-2">
-              <label className="block text-xs text-zinc-700 mb-1">Return Policy (EN)</label>
-              <textarea
-                rows={2}
-                value={returnEnDraft}
-                onChange={(e) => setReturnEnDraft(e.target.value)}
-                className="w-full px-3 py-2 bg-white border border-zinc-200 rounded-lg text-xs"
-              />
-            </div>
-          </div>
-          <button
-            type="submit"
-            className="px-5 py-2.5 rounded-lg bg-[#FF6845] text-[#111315] text-xs font-semibold hover:bg-[#F25430] cursor-pointer"
-          >
-            Save Shop Settings
-          </button>
-        </form>
+      {/* TAB: WHOLESALE OFFERS (SUPPLIER) */}
+      {tab === 'wholesale_offers' && activeShop && hasWholesaleCap && (
+        <WholesaleSupplierSection
+          mode="offers"
+          lang={lang}
+          activeShop={activeShop}
+          user={user}
+          productMasters={productMasters}
+          supplierOffers={supplierOffers}
+          incomingOrders={supplierIncomingOrders}
+          runAction={runAction}
+          onSaveOffer={onSaveWholesaleOffer}
+          onDeleteOffer={onDeleteWholesaleOffer}
+        />
       )}
 
-      {/* TAB: ADMIN CONSOLE */}
-      {tab === 'admin' && isAdmin && (
+      {/* TAB: WHOLESALE ORDERS (SUPPLIER) */}
+      {tab === 'wholesale_orders' && activeShop && hasWholesaleCap && (
+        <WholesaleSupplierSection
+          mode="orders"
+          lang={lang}
+          activeShop={activeShop}
+          user={user}
+          productMasters={productMasters}
+          supplierOffers={supplierOffers}
+          incomingOrders={supplierIncomingOrders}
+          runAction={runAction}
+          onUpdateOrderStatus={onUpdateB2BOrderStatus}
+          onRecordPayment={onRecordB2BPayment}
+        />
+      )}
+
+      {/* TAB: STAFF & PERMISSIONS (RBAC) */}
+      {tab === 'staff' && activeShop && (
+        <StaffPermissionsSection
+          lang={lang}
+          activeShop={activeShop}
+          user={user}
+          memberships={shopMemberships}
+          maxStaff={activePlan?.maxStaff}
+          canManageStaff={permissions.manageStaff || isAdmin}
+          runAction={runAction}
+          onSaveMembership={onSaveMembership}
+          onDeleteMembership={onDeleteMembership}
+        />
+      )}
+
+      {/* TAB: VERIFICATION & KYC DOCUMENTS */}
+      {tab === 'verification' && activeShop && (
+        <VerificationDocsSection
+          lang={lang}
+          activeShop={activeShop}
+          user={user}
+          isAdmin={isAdmin}
+          documents={shopDocs}
+          events={shopVerEvents}
+          runAction={runAction}
+          onSubmitDocument={onSubmitBusinessDoc}
+          onReviewDocument={onReviewBusinessDoc}
+          onAddVerificationEvent={onAddVerificationEvent}
+          onUpdateBusinessVerification={onUpdateShopSettings}
+        />
+      )}
+
+      {/* TAB: SETTINGS & SHIPPING ZONES */}
+      {tab === 'settings' && activeShop && permissions.manageSettings && (
+        <div className="space-y-8">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              runAction('Saving shop settings...', () =>
+                (onUpdateShopSettings ?? updateShopSettings)(activeShop.id, {
+                  cliqAlias: cliqAliasDraft,
+                  cliqIban: cliqIbanDraft,
+                  bankName: bankDraft,
+                  whatsapp: whatsappDraft,
+                  returnPolicyEn: returnEnDraft,
+                  lowStockThreshold: Number(thresholdDraft),
+                  registrationNumber: regNumberDraft.trim() || undefined,
+                  taxNumber: taxNumberDraft.trim() || undefined,
+                  licenseNumber: licenseNumberDraft.trim() || undefined,
+                })
+              );
+            }}
+            className="bg-white border border-zinc-200 rounded-xl p-6 max-w-2xl space-y-4"
+          >
+            <h2 className="text-base font-semibold text-[#0B4A6F]">
+              CliQ Payment, Jordan Business Registry &amp; Inventory Settings
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs text-zinc-700 mb-1">CliQ Alias</label>
+                <input
+                  type="text"
+                  value={cliqAliasDraft}
+                  onChange={(e) => setCliqAliasDraft(e.target.value)}
+                  className="w-full px-3 py-2 bg-white border border-zinc-200 rounded-lg text-xs font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-zinc-700 mb-1">Bank Name</label>
+                <input
+                  type="text"
+                  value={bankDraft}
+                  onChange={(e) => setBankDraft(e.target.value)}
+                  className="w-full px-3 py-2 bg-white border border-zinc-200 rounded-lg text-xs"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs text-zinc-700 mb-1">CliQ IBAN</label>
+                <input
+                  type="text"
+                  value={cliqIbanDraft}
+                  onChange={(e) => setCliqIbanDraft(e.target.value)}
+                  className="w-full px-3 py-2 bg-white border border-zinc-200 rounded-lg text-xs font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-zinc-700 mb-1">Commercial Registration #</label>
+                <input
+                  type="text"
+                  value={regNumberDraft}
+                  onChange={(e) => setRegNumberDraft(e.target.value)}
+                  placeholder="CR-AMM-94182"
+                  className="w-full px-3 py-2 bg-white border border-zinc-200 rounded-lg text-xs font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-zinc-700 mb-1">ISTD Tax / VAT Number</label>
+                <input
+                  type="text"
+                  value={taxNumberDraft}
+                  onChange={(e) => setTaxNumberDraft(e.target.value)}
+                  placeholder="ISTD-10294810"
+                  className="w-full px-3 py-2 bg-white border border-zinc-200 rounded-lg text-xs font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-zinc-700 mb-1">Optical Syndicate License #</label>
+                <input
+                  type="text"
+                  value={licenseNumberDraft}
+                  onChange={(e) => setLicenseNumberDraft(e.target.value)}
+                  placeholder="JOS-2026-1140"
+                  className="w-full px-3 py-2 bg-white border border-zinc-200 rounded-lg text-xs font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-zinc-700 mb-1">WhatsApp Business</label>
+                <input
+                  type="text"
+                  value={whatsappDraft}
+                  onChange={(e) => setWhatsappDraft(e.target.value)}
+                  className="w-full px-3 py-2 bg-white border border-zinc-200 rounded-lg text-xs font-mono"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-zinc-700 mb-1">Low Stock Threshold</label>
+                <input
+                  type="number"
+                  min={1}
+                  value={thresholdDraft}
+                  onChange={(e) => setThresholdDraft(Number(e.target.value))}
+                  className="w-full px-3 py-2 bg-white border border-zinc-200 rounded-lg text-xs font-mono"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs text-zinc-700 mb-1">Return Policy (EN)</label>
+                <textarea
+                  rows={2}
+                  value={returnEnDraft}
+                  onChange={(e) => setReturnEnDraft(e.target.value)}
+                  className="w-full px-3 py-2 bg-white border border-zinc-200 rounded-lg text-xs"
+                />
+              </div>
+            </div>
+            <button
+              type="submit"
+              className="px-5 py-2.5 rounded-lg bg-[#FF6845] text-[#111315] text-xs font-semibold hover:bg-[#F25430] whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Save Shop Settings
+            </button>
+          </form>
+
+          <ShippingZonesEditor
+            lang={lang}
+            zones={activeShop.shippingZones || []}
+            onSaveZones={(nextZones: ShippingZone[]) =>
+              runAction('Saving shipping zones...', () =>
+                (onUpdateShopSettings ?? updateShopSettings)(activeShop.id, {
+                  shippingZones: nextZones,
+                })
+              )
+            }
+          />
+        </div>
+      )}
+
+      {/* TAB: ADMIN & SUPPORT CONSOLE */}
+      {tab === 'admin' && (isAdmin || isSupport) && (
         <div className="space-y-8">
           {/* Platform Analytics + Seed Action */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-zinc-50 border border-zinc-200 rounded-xl p-6">
             <div className="grid grid-cols-3 gap-6">
               <div>
-                <p className="text-xs text-zinc-600">Platform GMV</p>
+                <p className="text-xs text-zinc-600">Retail Platform GMV</p>
                 <p className="font-mono text-xl font-semibold text-zinc-900 tabular-nums">
                   {platformGmv.toFixed(3)} {dict.jod}
                 </p>
               </div>
               <div>
-                <p className="text-xs text-zinc-600">Commission Revenue</p>
+                <p className="text-xs text-zinc-600">Retail Commission Revenue</p>
                 <p className="font-mono text-xl font-semibold text-[#0B4A6F] tabular-nums">
                   {platformCommission.toFixed(3)} {dict.jod}
                 </p>
               </div>
               <div>
-                <p className="text-xs text-zinc-600">Active Shops</p>
+                <p className="text-xs text-zinc-600">Active Businesses</p>
                 <p className="font-mono text-xl font-semibold text-zinc-900 tabular-nums">
                   {allShops.length}
                 </p>
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() =>
-                runAction(
-                  'Syncing starter optical catalog to Firestore...',
-                  onSeedCatalog ?? seedDatabaseToFirestore
-                )
-              }
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#0B4A6F] text-white text-xs font-medium hover:bg-[#083854] whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <Database className="w-4 h-4" />
-              <span>{dict.seedButton}</span>
-            </button>
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() =>
+                  runAction(
+                    'Syncing starter optical catalog to Firestore...',
+                    onSeedCatalog ?? seedDatabaseToFirestore
+                  )
+                }
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#0B4A6F] text-white text-xs font-medium hover:bg-[#083854] whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Database className="w-4 h-4" />
+                <span>{dict.seedButton}</span>
+              </button>
+            )}
           </div>
 
-          {/* Vendor KYC & Commission Rate Management */}
-          <section className="bg-white border border-zinc-200 rounded-xl overflow-x-auto">
-            <div className="px-5 py-4 border-b border-zinc-200">
-              <h2 className="text-sm font-semibold text-[#0B4A6F]">
-                Vendor Onboarding, KYC Verification & Commission Rates
-              </h2>
-            </div>
-            <table className="w-full text-xs">
-              <thead className="bg-zinc-50 border-b border-zinc-200 text-zinc-800">
-                <tr>
-                  <th className="text-start px-4 py-3 font-medium">Shop</th>
-                  <th className="text-start px-4 py-3 font-medium">City</th>
-                  <th className="text-start px-4 py-3 font-medium">Plan</th>
-                  <th className="text-end px-4 py-3 font-medium">Commission %</th>
-                  <th className="text-end px-4 py-3 font-medium">KYC Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-zinc-200">
-                {allShops.map((shop) => (
-                  <tr key={shop.id}>
-                    <td className="px-4 py-3 font-medium text-zinc-900">
-                      {shop.nameEn} <span className="text-zinc-500">({shop.slug})</span>
-                    </td>
-                    <td className="px-4 py-3 text-zinc-700">{shop.city}</td>
-                    <td className="px-4 py-3">
-                      <select
-                        value={shop.subscriptionPlan}
-                        onChange={(e) =>
-                          runAction('Updating plan...', () =>
-                            (onUpdateShopSettings ?? updateShopSettings)(shop.id, {
-                              subscriptionPlan: e.target.value as 'basic' | 'pro' | 'enterprise',
-                            })
-                          )
-                        }
-                        className="px-2 py-1 bg-white border border-zinc-200 rounded text-xs"
-                      >
-                        <option value="basic">basic</option>
-                        <option value="pro">pro</option>
-                        <option value="enterprise">enterprise</option>
-                      </select>
-                    </td>
-                    <td className="px-4 py-3 text-end">
-                      <input
-                        type="number"
-                        step="0.5"
-                        min={0}
-                        max={30}
-                        defaultValue={shop.commissionRate}
-                        onBlur={(e) => {
-                          const val = Number(e.target.value);
-                          if (val !== shop.commissionRate) {
-                            runAction('Updating commission rate...', () =>
+          {/* Vendor KYC & Commission Rate Management (Admin only) */}
+          {isAdmin && (
+            <section className="bg-white border border-zinc-200 rounded-xl overflow-x-auto">
+              <div className="px-5 py-4 border-b border-zinc-200 flex items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold text-[#0B4A6F]">
+                  Business Onboarding, Capabilities, KYC Verification &amp; Commission Rates
+                </h2>
+                <span className="text-[11px] text-zinc-500">
+                  Use Verification tab above to inspect uploaded KYC docs
+                </span>
+              </div>
+              <table className="w-full text-xs">
+                <thead className="bg-zinc-50 border-b border-zinc-200 text-zinc-800">
+                  <tr>
+                    <th className="text-start px-4 py-3 font-medium">Business</th>
+                    <th className="text-start px-4 py-3 font-medium">Capabilities</th>
+                    <th className="text-start px-4 py-3 font-medium">City</th>
+                    <th className="text-start px-4 py-3 font-medium">Plan</th>
+                    <th className="text-end px-4 py-3 font-medium">Commission %</th>
+                    <th className="text-end px-4 py-3 font-medium">KYC Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-200">
+                  {allShops.map((shop) => (
+                    <tr key={shop.id}>
+                      <td className="px-4 py-3 font-medium text-zinc-900">
+                        {shop.nameEn} <span className="text-zinc-500">({shop.slug})</span>
+                      </td>
+                      <td className="px-4 py-3 font-mono text-[11px] text-zinc-600">
+                        {(shop.capabilities || ['retail_shop']).join(', ')}
+                      </td>
+                      <td className="px-4 py-3 text-zinc-700">{shop.city}</td>
+                      <td className="px-4 py-3">
+                        <select
+                          value={shop.subscriptionPlan}
+                          onChange={(e) =>
+                            runAction('Updating plan...', () =>
                               (onUpdateShopSettings ?? updateShopSettings)(shop.id, {
-                                commissionRate: val,
+                                subscriptionPlan: e.target.value as 'basic' | 'pro' | 'enterprise',
+                              })
+                            )
+                          }
+                          className="px-2 py-1 bg-white border border-zinc-200 rounded text-xs"
+                        >
+                          <option value="basic">basic</option>
+                          <option value="pro">pro</option>
+                          <option value="enterprise">enterprise</option>
+                        </select>
+                      </td>
+                      <td className="px-4 py-3 text-end">
+                        <input
+                          type="number"
+                          step="0.5"
+                          min={0}
+                          max={30}
+                          defaultValue={shop.commissionRate}
+                          onBlur={(e) => {
+                            const val = Number(e.target.value);
+                            if (val !== shop.commissionRate) {
+                              runAction('Updating commission rate...', () =>
+                                (onUpdateShopSettings ?? updateShopSettings)(shop.id, {
+                                  commissionRate: val,
+                                })
+                              );
+                            }
+                          }}
+                          className="w-20 px-2 py-1 bg-white border border-zinc-200 rounded text-end font-mono tabular-nums"
+                        />
+                      </td>
+                      <td className="px-4 py-3 text-end">
+                        <select
+                          aria-label={`KYC Status for ${shop.nameEn}`}
+                          value={shop.verificationStatus || (shop.isVerified ? 'verified' : 'pending')}
+                          onChange={(e) => {
+                            const nextVer = e.target.value as VerificationStatus;
+                            runAction('Updating verification status...', () =>
+                              (onUpdateShopSettings ?? updateShopSettings)(shop.id, {
+                                isVerified: nextVer === 'verified' || nextVer === 'approved',
+                                verificationStatus: nextVer,
+                                suspendedAt:
+                                  nextVer === 'suspended' || nextVer === 'revoked'
+                                    ? new Date().toISOString()
+                                    : undefined,
                               })
                             );
-                          }
-                        }}
-                        className="w-20 px-2 py-1 bg-white border border-zinc-200 rounded text-end font-mono tabular-nums"
-                      />
-                    </td>
-                    <td className="px-4 py-3 text-end">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          runAction('Updating verification...', () =>
-                            (onUpdateShopSettings ?? updateShopSettings)(shop.id, {
-                              isVerified: !shop.isVerified,
-                            })
-                          )
-                        }
-                        className={`inline-flex items-center gap-1 px-3 py-1 rounded-md text-xs font-semibold cursor-pointer ${
-                          shop.isVerified
-                            ? 'bg-[#0B4A6F]/10 text-[#0B4A6F] border border-[#0B4A6F]/30'
-                            : 'bg-[#FF6845] text-[#111315] hover:bg-[#F25430]'
-                        }`}
-                      >
-                        {shop.isVerified ? (
-                          <>
-                            <ShieldCheck className="w-3.5 h-3.5" />
-                            <span>Verified</span>
-                          </>
-                        ) : (
-                          <span>Approve KYC</span>
-                        )}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </section>
+                          }}
+                          className="px-2.5 py-1 bg-white border border-zinc-200 rounded-md text-xs font-semibold text-[#0B4A6F]"
+                        >
+                          <option value="pending">pending</option>
+                          <option value="under_review">under_review</option>
+                          <option value="verified">verified</option>
+                          <option value="suspended">suspended</option>
+                          <option value="revoked">revoked</option>
+                          <option value="rejected">rejected</option>
+                        </select>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          )}
 
-          {/* Platform Commission Settlement */}
-          {ledgerEntries.length > 0 && (
+          {/* Platform Commission Settlement (Admin only) */}
+          {isAdmin && ledgerEntries.length > 0 && (
             <section className="bg-white border border-zinc-200 rounded-xl overflow-x-auto">
               <div className="px-5 py-4 border-b border-zinc-200">
                 <h2 className="text-sm font-semibold text-[#0B4A6F]">
-                  Platform Commission Ledger Settlement
+                  Platform Retail Commission Ledger Settlement
                 </h2>
               </div>
               <table className="w-full text-xs">
@@ -1817,6 +2865,27 @@ export function ShopPortalView({
             </section>
           )}
 
+          {/* Enterprise Subscriptions, Commission Rules, Payouts, B2B Wholesale & Audit Logs */}
+          <AdminEnterpriseSections
+            lang={lang}
+            isSupportOnly={isSupport}
+            allShops={allShops}
+            b2bOrders={b2bOrders}
+            plans={subscriptionPlans}
+            subscriptions={businessSubscriptions}
+            auditLogs={auditLogs}
+            ledgerEntries={ledgerEntries}
+            commissionAdjustments={commissionAdjustments}
+            commissionRules={commissionRules}
+            payouts={payouts}
+            runAction={runAction}
+            onAssignSubscription={onAssignSubscription}
+            onUpdateShopSettings={onUpdateShopSettings}
+            onSaveCommissionRule={onSaveCommissionRule}
+            onCreatePayout={onCreatePayout}
+            onUpdatePayoutStatus={onUpdatePayoutStatus}
+          />
+
           {/* Disputes & Review Moderation */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <section className="bg-white border border-zinc-200 rounded-xl p-5 space-y-3">
@@ -1828,12 +2897,17 @@ export function ShopPortalView({
                 <p className="text-xs text-zinc-600">No active disputes.</p>
               ) : (
                 disputes.map((d) => (
-                  <div key={d.id} className="p-3 rounded-lg bg-zinc-50 border border-zinc-200 text-xs space-y-2">
+                  <div
+                    key={d.id}
+                    className="p-3 rounded-lg bg-zinc-50 border border-zinc-200 text-xs space-y-2"
+                  >
                     <div className="flex justify-between font-semibold">
                       <span className="font-mono">{d.orderNumber}</span>
                       <span className="text-[#0B4A6F] capitalize">{d.status}</span>
                     </div>
-                    <p className="text-zinc-700">{d.reason}: {d.details}</p>
+                    <p className="text-zinc-700">
+                      {d.reason}: {d.details}
+                    </p>
                     {d.status !== 'resolved' && (
                       <button
                         type="button"
@@ -1862,10 +2936,14 @@ export function ShopPortalView({
                 Review Moderation ({adminReviews.length})
               </h2>
               {adminReviews.map((rev) => (
-                <div key={rev.id} className="p-3 rounded-lg bg-zinc-50 border border-zinc-200 text-xs flex items-start justify-between gap-3">
+                <div
+                  key={rev.id}
+                  className="p-3 rounded-lg bg-zinc-50 border border-zinc-200 text-xs flex items-start justify-between gap-3"
+                >
                   <div>
                     <p className="font-semibold text-zinc-900">
                       {rev.customerName} · ★ {rev.rating}
+                      {rev.reviewType === 'shop' ? ' (Shop)' : ''}
                     </p>
                     <p className="text-zinc-700 mt-0.5">{rev.comment}</p>
                   </div>

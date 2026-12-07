@@ -9,9 +9,12 @@
         "email": { "type": "string", "maxLength": 255 },
         "phone": { "type": "string", "maxLength": 30 },
         "fullName": { "type": "string", "maxLength": 120 },
-        "role": { "type": "string", "enum": ["customer", "shop_owner", "shop_staff", "admin"] },
+        "role": { "type": "string", "enum": ["customer", "shop_owner", "shop_manager", "shop_staff", "supplier_owner", "supplier_manager", "supplier_staff", "admin", "support"] },
         "preferredLanguage": { "type": "string", "enum": ["ar", "en"] },
+        "defaultAddress": { "type": "object" },
+        "notificationPreferences": { "type": "object" },
         "isActive": { "type": "boolean" },
+        "anonymizedAt": { "type": "string", "maxLength": 50 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -19,11 +22,16 @@
     },
     "Shop": {
       "title": "Shop",
-      "description": "Multi-tenant optical shop in Jordan.",
+      "description": "Multi-tenant business entity in Jordan supporting retail_shop and/or wholesale_supplier capabilities.",
       "type": "object",
       "properties": {
         "slug": { "type": "string", "maxLength": 100, "pattern": "^[a-z0-9\\-]+$" },
         "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "capabilities": { "type": "array" },
+        "legalNameAr": { "type": "string", "maxLength": 255 },
+        "legalNameEn": { "type": "string", "maxLength": 255 },
+        "tradeNameAr": { "type": "string", "maxLength": 255 },
+        "tradeNameEn": { "type": "string", "maxLength": 255 },
         "nameAr": { "type": "string", "maxLength": 255 },
         "nameEn": { "type": "string", "maxLength": 255 },
         "descriptionAr": { "type": "string", "maxLength": 1500 },
@@ -35,10 +43,18 @@
         "phone": { "type": "string", "maxLength": 30 },
         "whatsapp": { "type": "string", "maxLength": 30 },
         "email": { "type": "string", "maxLength": 255 },
+        "website": { "type": "string", "maxLength": 255 },
+        "registrationNumber": { "type": "string", "maxLength": 100 },
+        "taxNumber": { "type": "string", "maxLength": 100 },
+        "licenseNumber": { "type": "string", "maxLength": 100 },
+        "defaultCurrency": { "type": "string", "enum": ["JOD"] },
         "cliqAlias": { "type": "string", "maxLength": 100 },
         "cliqIban": { "type": "string", "maxLength": 50 },
         "bankName": { "type": "string", "maxLength": 100 },
+        "bankAccountName": { "type": "string", "maxLength": 255 },
         "isVerified": { "type": "boolean" },
+        "verificationStatus": { "type": "string", "enum": ["pending", "under_review", "verified", "approved", "rejected", "suspended", "revoked"] },
+        "suspendedAt": { "type": "string", "maxLength": 50 },
         "isActive": { "type": "boolean" },
         "commissionRate": { "type": "number" },
         "subscriptionPlan": { "type": "string", "enum": ["basic", "pro", "enterprise"] },
@@ -54,6 +70,62 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["slug", "ownerId", "nameAr", "nameEn", "city", "whatsapp", "email", "isVerified", "isActive", "commissionRate", "subscriptionPlan", "createdAt", "updatedAt"]
+    },
+    "BusinessMembership": {
+      "title": "BusinessMembership",
+      "description": "Tenant RBAC membership linking users to businesses with granular permissions.",
+      "type": "object",
+      "properties": {
+        "businessId": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "userEmail": { "type": "string", "maxLength": 255 },
+        "userName": { "type": "string", "maxLength": 150 },
+        "role": { "type": "string", "enum": ["owner", "manager", "staff"] },
+        "permissions": { "type": "object" },
+        "isActive": { "type": "boolean" },
+        "invitedById": { "type": "string", "maxLength": 128 },
+        "joinedAt": { "type": "string", "maxLength": 50 }
+      },
+      "required": ["businessId", "userId", "userEmail", "userName", "role", "permissions", "isActive"]
+    },
+    "BusinessDocument": {
+      "title": "BusinessDocument",
+      "description": "KYC verification document uploaded by a retail shop or wholesale supplier.",
+      "type": "object",
+      "properties": {
+        "businessId": { "type": "string", "maxLength": 128 },
+        "documentType": { "type": "string", "enum": ["commercial_registration", "optical_syndicate_license", "tax_vat_certificate", "national_id"] },
+        "fileName": { "type": "string", "maxLength": 255 },
+        "fileUrl": { "type": "string", "maxLength": 500 },
+        "mimeType": { "type": "string", "maxLength": 100 },
+        "fileSize": { "type": "number" },
+        "referenceNumber": { "type": "string", "maxLength": 100 },
+        "expiryDate": { "type": "string", "maxLength": 30 },
+        "uploadedById": { "type": "string", "maxLength": 128 },
+        "uploadedByName": { "type": "string", "maxLength": 150 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "reviewedById": { "type": "string", "maxLength": 128 },
+        "reviewedAt": { "type": "string", "maxLength": 50 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "maxLength": 50 }
+      },
+      "required": ["businessId", "documentType", "fileName", "fileUrl", "status"]
+    },
+    "BusinessVerificationEvent": {
+      "title": "BusinessVerificationEvent",
+      "description": "Chronological verification audit trail for businesses.",
+      "type": "object",
+      "properties": {
+        "businessId": { "type": "string", "maxLength": 128 },
+        "eventType": { "type": "string", "maxLength": 60 },
+        "fromStatus": { "type": "string", "maxLength": 30 },
+        "toStatus": { "type": "string", "maxLength": 30 },
+        "performedBy": { "type": "string", "maxLength": 128 },
+        "performedByName": { "type": "string", "maxLength": 150 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "maxLength": 50 }
+      },
+      "required": ["businessId", "eventType", "toStatus"]
     },
     "Category": {
       "title": "Category",
@@ -113,6 +185,24 @@
       },
       "required": ["groupId", "code", "nameAr", "nameEn", "dataType", "isFilterable", "isActive"]
     },
+    "ProductMaster": {
+      "title": "ProductMaster",
+      "description": "Shared optical identity and technical attribute specification.",
+      "type": "object",
+      "properties": {
+        "brandId": { "type": "string", "maxLength": 128 },
+        "categoryId": { "type": "string", "maxLength": 128 },
+        "modelCode": { "type": "string", "maxLength": 100 },
+        "nameAr": { "type": "string", "maxLength": 300 },
+        "nameEn": { "type": "string", "maxLength": 300 },
+        "descriptionAr": { "type": "string", "maxLength": 2000 },
+        "descriptionEn": { "type": "string", "maxLength": 2000 },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "attributes": { "type": "object" },
+        "isActive": { "type": "boolean" }
+      },
+      "required": ["brandId", "categoryId", "modelCode", "nameAr", "nameEn", "isActive"]
+    },
     "Product": {
       "title": "Product",
       "description": "Optical product belonging to a tenant shop with normalized attribute values and variants.",
@@ -120,9 +210,14 @@
       "properties": {
         "shopId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "shopOwnerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "productMasterId": { "type": "string", "maxLength": 128 },
         "categoryId": { "type": "string", "maxLength": 128 },
         "brandId": { "type": "string", "maxLength": 128 },
+        "productType": { "type": "string", "enum": ["frame", "lens", "contact_lens", "sunglasses", "reader", "accessory", "case", "solution", "service"] },
+        "requiresPrescription": { "type": "boolean" },
         "sku": { "type": "string", "maxLength": 100 },
+        "barcode": { "type": "string", "maxLength": 64 },
+        "unitOfMeasure": { "type": "string", "maxLength": 30 },
         "nameAr": { "type": "string", "maxLength": 300 },
         "nameEn": { "type": "string", "maxLength": 300 },
         "descriptionAr": { "type": "string", "maxLength": 2000 },
@@ -132,6 +227,8 @@
         "isActive": { "type": "boolean" },
         "isFeatured": { "type": "boolean" },
         "stockQuantity": { "type": "number" },
+        "reservedQuantity": { "type": "number" },
+        "deletedAt": { "type": "string", "maxLength": 50 },
         "gender": { "type": "string", "enum": ["unisex", "women", "men", "kids"] },
         "imageUrl": { "type": "string", "maxLength": 500 },
         "coatingTags": { "type": "array" },
@@ -146,7 +243,7 @@
     },
     "Order": {
       "title": "Order",
-      "description": "Shop-scoped customer order with commission snapshot.",
+      "description": "Shop-scoped customer order with Jordan 16% VAT breakdown, status history, and commission snapshot.",
       "type": "object",
       "properties": {
         "orderNumber": { "type": "string", "maxLength": 30 },
@@ -158,16 +255,33 @@
         "customerEmail": { "type": "string", "maxLength": 255 },
         "customerCity": { "type": "string", "maxLength": 100 },
         "customerAddress": { "type": "string", "maxLength": 500 },
-        "status": { "type": "string", "enum": ["pending", "confirmed", "processing", "shipped", "delivered", "cancelled"] },
+        "structuredAddress": { "type": "object" },
+        "orderLocale": { "type": "string", "enum": ["en", "ar"] },
+        "shippingMethod": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["pending", "confirmed", "preparing", "processing", "shipped", "out_for_delivery", "delivered", "completed", "return_requested", "returned", "refunded", "cancelled", "failed"] },
         "paymentMethod": { "type": "string", "enum": ["cliq", "cod", "card"] },
-        "paymentStatus": { "type": "string", "enum": ["pending", "paid", "refunded"] },
+        "paymentStatus": { "type": "string", "enum": ["pending", "paid", "cod_collected", "partially_refunded", "refunded", "failed"] },
+        "paidAt": { "type": "string", "maxLength": 50 },
+        "paymentReference": { "type": "string", "maxLength": 100 },
+        "paymentNote": { "type": "string", "maxLength": 300 },
+        "currency": { "type": "string", "enum": ["JOD"] },
         "subtotal": { "type": "number" },
         "shippingCost": { "type": "number" },
         "discountAmount": { "type": "number" },
+        "promoCode": { "type": "string", "maxLength": 40 },
+        "taxRate": { "type": "number" },
+        "taxableAmount": { "type": "number" },
+        "taxAmount": { "type": "number" },
         "totalAmount": { "type": "number" },
         "commissionRate": { "type": "number" },
         "commissionAmount": { "type": "number" },
         "trackingNumber": { "type": "string", "maxLength": 100 },
+        "cancelledAt": { "type": "string", "maxLength": 50 },
+        "cancelReason": { "type": "string", "maxLength": 500 },
+        "idempotencyKey": { "type": "string", "maxLength": 128 },
+        "prescriptionId": { "type": "string", "maxLength": 128 },
+        "prescriptionConsent": { "type": "boolean" },
+        "statusHistory": { "type": "array" },
         "notes": { "type": "string", "maxLength": 1000 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -185,6 +299,9 @@
         "productId": { "type": "string", "maxLength": 128 },
         "variantId": { "type": "string", "maxLength": 128 },
         "productName": { "type": "string", "maxLength": 300 },
+        "productNameEnSnapshot": { "type": "string", "maxLength": 300 },
+        "productNameArSnapshot": { "type": "string", "maxLength": 300 },
+        "brandSnapshot": { "type": "string", "maxLength": 150 },
         "sku": { "type": "string", "maxLength": 100 },
         "quantity": { "type": "number" },
         "unitPrice": { "type": "number" },
@@ -195,7 +312,7 @@
     },
     "CommissionLedger": {
       "title": "CommissionLedger",
-      "description": "Monthly platform commission record per order.",
+      "description": "Monthly platform commission record per retail order.",
       "type": "object",
       "properties": {
         "shopId": { "type": "string", "maxLength": 128 },
@@ -224,6 +341,7 @@
         "rating": { "type": "number" },
         "title": { "type": "string", "maxLength": 200 },
         "comment": { "type": "string", "maxLength": 1500 },
+        "reviewType": { "type": "string", "enum": ["product", "shop"] },
         "isVerifiedPurchase": { "type": "boolean" },
         "isApproved": { "type": "boolean" },
         "createdAt": { "type": "string", "format": "date-time" }
@@ -232,43 +350,169 @@
     },
     "WholesaleProduct": {
       "title": "WholesaleProduct",
-      "description": "Closed B2B wholesale listing for verified optical shops.",
+      "description": "Closed B2B wholesale offer created by a wholesale supplier.",
       "type": "object",
       "properties": {
+        "supplierBusinessId": { "type": "string", "maxLength": 128 },
+        "supplierOwnerId": { "type": "string", "maxLength": 128 },
         "supplierName": { "type": "string", "maxLength": 200 },
+        "productMasterId": { "type": "string", "maxLength": 128 },
         "sku": { "type": "string", "maxLength": 100 },
         "nameAr": { "type": "string", "maxLength": 300 },
         "nameEn": { "type": "string", "maxLength": 300 },
         "category": { "type": "string", "maxLength": 100 },
         "moq": { "type": "number" },
+        "quantityIncrement": { "type": "number" },
         "baseWholesalePrice": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 5 },
         "tiers": { "type": "array" },
         "stockAvailable": { "type": "number" },
+        "availableFrom": { "type": "string", "maxLength": 30 },
+        "availableUntil": { "type": "string", "maxLength": 30 },
         "isActive": { "type": "boolean" }
       },
       "required": ["supplierName", "sku", "nameAr", "nameEn", "moq", "baseWholesalePrice", "stockAvailable", "isActive"]
     },
     "B2BOrder": {
       "title": "B2BOrder",
-      "description": "Wholesale B2B order placed by a verified shop owner.",
+      "description": "Wholesale B2B order with authoritative statusHistory and independent offline paymentRecords.",
       "type": "object",
       "properties": {
         "orderNumber": { "type": "string", "maxLength": 30 },
         "buyerShopId": { "type": "string", "maxLength": 128 },
+        "buyerShopName": { "type": "string", "maxLength": 255 },
         "buyerOwnerId": { "type": "string", "maxLength": 128 },
+        "supplierBusinessId": { "type": "string", "maxLength": 128 },
+        "supplierOwnerId": { "type": "string", "maxLength": 128 },
+        "supplierName": { "type": "string", "maxLength": 200 },
         "wholesaleProductId": { "type": "string", "maxLength": 128 },
         "productName": { "type": "string", "maxLength": 300 },
+        "skuSnapshot": { "type": "string", "maxLength": 100 },
+        "minOrderQuantitySnapshot": { "type": "number" },
+        "quantityIncrementSnapshot": { "type": "number" },
         "quantity": { "type": "number" },
         "unitPrice": { "type": "number" },
+        "appliedTierMinQty": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 5 },
+        "subtotal": { "type": "number" },
+        "shippingCost": { "type": "number" },
+        "discountAmount": { "type": "number" },
         "totalAmount": { "type": "number" },
-        "status": { "type": "string", "enum": ["pending", "confirmed", "dispatched", "delivered"] },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "status": { "type": "string", "enum": ["pending_supplier_confirmation", "confirmed", "rejected", "preparing", "dispatched", "delivered", "received", "completed", "cancelled", "cancelled_by_buyer", "cancelled_by_supplier", "return_requested", "returned", "pending"] },
+        "paymentStatus": { "type": "string", "enum": ["unpaid", "partially_paid", "paid", "disputed", "refunded"] },
+        "paymentArrangement": { "type": "string", "maxLength": 500 },
+        "trackingNumber": { "type": "string", "maxLength": 100 },
+        "shippingMethod": { "type": "string", "maxLength": 120 },
+        "expectedDeliveryAt": { "type": "string", "maxLength": 50 },
+        "paymentDueAt": { "type": "string", "maxLength": 50 },
+        "cancelledAt": { "type": "string", "maxLength": 50 },
+        "cancelReason": { "type": "string", "maxLength": 500 },
+        "receivedIntoRetailAt": { "type": "string", "maxLength": 50 },
+        "receivedTargetProductId": { "type": "string", "maxLength": 128 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "rejectionReason": { "type": "string", "maxLength": 500 },
+        "confirmedAt": { "type": "string", "maxLength": 50 },
+        "dispatchedAt": { "type": "string", "maxLength": 50 },
+        "deliveredAt": { "type": "string", "maxLength": 50 },
+        "completedAt": { "type": "string", "maxLength": 50 },
+        "statusHistory": { "type": "array" },
+        "paymentRecords": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["orderNumber", "buyerShopId", "buyerOwnerId", "wholesaleProductId", "productName", "quantity", "unitPrice", "totalAmount", "status", "createdAt"]
+    },
+    "SubscriptionPlan": {
+      "title": "SubscriptionPlan",
+      "description": "SaaS subscription tier definition.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "enum": ["basic", "pro", "enterprise"] },
+        "nameAr": { "type": "string", "maxLength": 100 },
+        "nameEn": { "type": "string", "maxLength": 100 },
+        "priceMonthly": { "type": "number" },
+        "priceYearly": { "type": "number" },
+        "maxProducts": { "type": "number" },
+        "maxStaff": { "type": "number" },
+        "features": { "type": "array" },
+        "isActive": { "type": "boolean" }
+      },
+      "required": ["code", "nameAr", "nameEn", "priceMonthly", "priceYearly", "isActive"]
+    },
+    "BusinessSubscription": {
+      "title": "BusinessSubscription",
+      "description": "Active subscription assignment for a business tenant.",
+      "type": "object",
+      "properties": {
+        "businessId": { "type": "string", "maxLength": 128 },
+        "planId": { "type": "string", "maxLength": 128 },
+        "planCode": { "type": "string", "enum": ["basic", "pro", "enterprise"] },
+        "status": { "type": "string", "enum": ["active", "trial", "past_due", "cancelled"] },
+        "startsAt": { "type": "string", "maxLength": 50 },
+        "endsAt": { "type": "string", "maxLength": 50 }
+      },
+      "required": ["businessId", "planId", "planCode", "status", "startsAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable platform audit log record.",
+      "type": "object",
+      "properties": {
+        "actorUserId": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 150 },
+        "actorBusinessId": { "type": "string", "maxLength": 128 },
+        "action": { "type": "string", "maxLength": 100 },
+        "entityType": { "type": "string", "maxLength": 50 },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "oldValues": { "type": "object" },
+        "newValues": { "type": "object" },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "maxLength": 50 }
+      },
+      "required": ["action", "entityType", "entityId", "createdAt"]
     },
     "Dispute": {
       "title": "Dispute",
       "description": "Order dispute or complaint managed by platform admin.",
+      "type": "object",
+      "properties": {
+        "orderKind": { "type": "string", "enum": ["retail", "wholesale"] },
+        "orderId": { "type": "string", "maxLength": 128 },
+        "orderNumber": { "type": "string", "maxLength": 30 },
+        "shopId": { "type": "string", "maxLength": 128 },
+        "shopOwnerId": { "type": "string", "maxLength": 128 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "type": { "type": "string", "enum": ["quality", "delivery", "prescription", "payment", "other"] },
+        "reason": { "type": "string", "maxLength": 200 },
+        "details": { "type": "string", "maxLength": 1500 },
+        "evidenceUrl": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["open", "reviewing", "under_review", "resolved", "resolved_buyer", "resolved_seller"] },
+        "resolutionNote": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "orderNumber", "shopId", "shopOwnerId", "customerId", "reason", "details", "status", "createdAt", "updatedAt"]
+    },
+    "Prescription": {
+      "title": "Prescription",
+      "description": "Customer saved OD/OS optical prescription with Jordan PDPL consent.",
+      "type": "object",
+      "properties": {
+        "customerId": { "type": "string", "maxLength": 128 },
+        "label": { "type": "string", "maxLength": 150 },
+        "odSphere": { "type": "string", "maxLength": 20 },
+        "osSphere": { "type": "string", "maxLength": 20 },
+        "source": { "type": "string", "enum": ["optometrist", "uploaded", "self"] },
+        "issueDate": { "type": "string", "maxLength": 30 },
+        "verified": { "type": "boolean" },
+        "documentUrl": { "type": "string", "maxLength": 500 },
+        "consentGiven": { "type": "boolean" }
+      },
+      "required": ["customerId", "label", "odSphere", "osSphere", "source", "issueDate", "consentGiven"]
+    },
+    "ReturnRequest": {
+      "title": "ReturnRequest",
+      "description": "Retail return & refund request triggering restock and commission reversal.",
       "type": "object",
       "properties": {
         "orderId": { "type": "string", "maxLength": 128 },
@@ -276,14 +520,134 @@
         "shopId": { "type": "string", "maxLength": 128 },
         "shopOwnerId": { "type": "string", "maxLength": 128 },
         "customerId": { "type": "string", "maxLength": 128 },
-        "reason": { "type": "string", "maxLength": 200 },
-        "details": { "type": "string", "maxLength": 1500 },
-        "status": { "type": "string", "enum": ["open", "reviewing", "resolved"] },
-        "resolutionNote": { "type": "string", "maxLength": 1000 },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
+        "reason": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["requested", "approved", "rejected", "refunded"] }
       },
-      "required": ["orderId", "orderNumber", "shopId", "shopOwnerId", "customerId", "reason", "details", "status", "createdAt", "updatedAt"]
+      "required": ["orderId", "orderNumber", "shopId", "shopOwnerId", "customerId", "reason", "status"]
+    },
+    "CommissionAdjustment": {
+      "title": "CommissionAdjustment",
+      "description": "Negative or manual commission adjustment linked to order cancellations or refunds.",
+      "type": "object",
+      "properties": {
+        "shopId": { "type": "string", "maxLength": 128 },
+        "shopOwnerId": { "type": "string", "maxLength": 128 },
+        "orderId": { "type": "string", "maxLength": 128 },
+        "reason": { "type": "string", "enum": ["customer_cancellation", "return_refund", "manual_adjustment"] },
+        "adjustmentAmount": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 50 }
+      },
+      "required": ["shopId", "shopOwnerId", "orderId", "reason", "adjustmentAmount", "createdAt"]
+    },
+    "Invoice": {
+      "title": "Invoice",
+      "description": "Jordan VAT-compliant retail tax invoice or credit note with JoFotara readiness hook.",
+      "type": "object",
+      "properties": {
+        "invoiceNumber": { "type": "string", "maxLength": 50 },
+        "invoiceType": { "type": "string", "enum": ["tax_invoice", "credit_note"] },
+        "orderId": { "type": "string", "maxLength": 128 },
+        "shopId": { "type": "string", "maxLength": 128 },
+        "shopOwnerId": { "type": "string", "maxLength": 128 },
+        "customerId": { "type": "string", "maxLength": 128 },
+        "totalAmount": { "type": "number" },
+        "issuedAt": { "type": "string", "maxLength": 50 }
+      },
+      "required": ["invoiceNumber", "invoiceType", "orderId", "shopId", "shopOwnerId", "customerId", "totalAmount", "issuedAt"]
+    },
+    "InventoryMovement": {
+      "title": "InventoryMovement",
+      "description": "Audit log of every retail inventory quantity change (sale, cancel, return, wholesale receive).",
+      "type": "object",
+      "properties": {
+        "productId": { "type": "string", "maxLength": 128 },
+        "shopId": { "type": "string", "maxLength": 128 },
+        "shopOwnerId": { "type": "string", "maxLength": 128 },
+        "movementType": { "type": "string", "maxLength": 50 },
+        "quantityDelta": { "type": "number" },
+        "newStock": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 50 }
+      },
+      "required": ["productId", "shopId", "shopOwnerId", "movementType", "quantityDelta", "newStock", "createdAt"]
+    },
+    "AppNotification": {
+      "title": "AppNotification",
+      "description": "In-app notification feed scoped to recipient user.",
+      "type": "object",
+      "properties": {
+        "recipientUid": { "type": "string", "maxLength": 128 },
+        "category": { "type": "string", "enum": ["order", "wholesale", "return", "dispute", "kyc", "inventory"] },
+        "titleEn": { "type": "string", "maxLength": 200 },
+        "titleAr": { "type": "string", "maxLength": 200 },
+        "isRead": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 50 }
+      },
+      "required": ["recipientUid", "category", "titleEn", "titleAr", "isRead", "createdAt"]
+    },
+    "CommissionRule": {
+      "title": "CommissionRule",
+      "description": "Dynamic commission rule scoped by platform, shop, or category with effective dates.",
+      "type": "object",
+      "properties": {
+        "scope": { "type": "string", "enum": ["platform", "shop", "category"] },
+        "scopeId": { "type": "string", "maxLength": 128 },
+        "scopeLabel": { "type": "string", "maxLength": 200 },
+        "rate": { "type": "number" },
+        "effectiveFrom": { "type": "string", "maxLength": 30 },
+        "effectiveUntil": { "type": "string", "maxLength": 30 },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 50 }
+      },
+      "required": ["scope", "rate", "effectiveFrom", "isActive"]
+    },
+    "Payout": {
+      "title": "Payout",
+      "description": "Monthly net commission/payout settlement statement per merchant tenant.",
+      "type": "object",
+      "properties": {
+        "businessId": { "type": "string", "maxLength": 128 },
+        "businessName": { "type": "string", "maxLength": 255 },
+        "shopOwnerId": { "type": "string", "maxLength": 128 },
+        "periodMonth": { "type": "string", "maxLength": 10 },
+        "grossSales": { "type": "number" },
+        "grossCommission": { "type": "number" },
+        "adjustmentsTotal": { "type": "number" },
+        "netPayable": { "type": "number" },
+        "currency": { "type": "string", "enum": ["JOD"] },
+        "status": { "type": "string", "enum": ["pending", "invoiced", "paid", "disputed"] },
+        "method": { "type": "string", "enum": ["cliq", "bank_transfer", "cash"] },
+        "reference": { "type": "string", "maxLength": 120 },
+        "paidAt": { "type": "string", "maxLength": 50 },
+        "createdAt": { "type": "string", "maxLength": 50 }
+      },
+      "required": ["businessId", "shopOwnerId", "periodMonth", "grossSales", "grossCommission", "adjustmentsTotal", "netPayable", "currency", "status", "createdAt"]
+    },
+    "IdempotencyKey": {
+      "title": "IdempotencyKey",
+      "description": "Server/transaction deduplication record preventing duplicate retail or B2B orders.",
+      "type": "object",
+      "properties": {
+        "key": { "type": "string", "maxLength": 128 },
+        "orderId": { "type": "string", "maxLength": 128 },
+        "orderNumber": { "type": "string", "maxLength": 40 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "kind": { "type": "string", "enum": ["retail_order", "b2b_order"] },
+        "createdAt": { "type": "string", "maxLength": 50 }
+      },
+      "required": ["key", "orderId", "orderNumber", "userId", "kind", "createdAt"]
+    },
+    "SupportUser": {
+      "title": "SupportUser",
+      "description": "Verified platform support staff record for dispute and review moderation.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "email": { "type": "string", "maxLength": 255 },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 50 }
+      },
+      "required": ["uid", "email", "isActive"]
     }
   },
   "firestore": {
@@ -293,7 +657,19 @@
     },
     "/shops/{shopId}": {
       "schema": { "$ref": "#/entities/Shop" },
-      "description": "Tenant optical shops in Jordan."
+      "description": "Tenant optical shops and wholesale suppliers in Jordan."
+    },
+    "/memberships/{membershipId}": {
+      "schema": { "$ref": "#/entities/BusinessMembership" },
+      "description": "Tenant RBAC staff memberships."
+    },
+    "/business_documents/{docId}": {
+      "schema": { "$ref": "#/entities/BusinessDocument" },
+      "description": "KYC verification documents for businesses."
+    },
+    "/verification_events/{eventId}": {
+      "schema": { "$ref": "#/entities/BusinessVerificationEvent" },
+      "description": "Business KYC verification timeline events."
     },
     "/categories/{categoryId}": {
       "schema": { "$ref": "#/entities/Category" },
@@ -311,9 +687,13 @@
       "schema": { "$ref": "#/entities/OpticsAttribute" },
       "description": "Normalized optical attributes and their options."
     },
+    "/product_masters/{masterId}": {
+      "schema": { "$ref": "#/entities/ProductMaster" },
+      "description": "Shared optical ProductMaster specifications."
+    },
     "/products/{productId}": {
       "schema": { "$ref": "#/entities/Product" },
-      "description": "Optical products across all shops with normalized attribute maps."
+      "description": "Optical retail listings across all shops."
     },
     "/orders/{orderId}": {
       "schema": { "$ref": "#/entities/Order" },
@@ -327,21 +707,73 @@
       "schema": { "$ref": "#/entities/CommissionLedger" },
       "description": "Variable commission tracking ledger."
     },
+    "/commission_adjustments/{adjustmentId}": {
+      "schema": { "$ref": "#/entities/CommissionAdjustment" },
+      "description": "Commission reversals & adjustments."
+    },
+    "/returns/{returnId}": {
+      "schema": { "$ref": "#/entities/ReturnRequest" },
+      "description": "Retail customer return & refund requests."
+    },
+    "/invoices/{invoiceId}": {
+      "schema": { "$ref": "#/entities/Invoice" },
+      "description": "Jordan 16% VAT tax invoices and credit notes."
+    },
+    "/inventory_movements/{movementId}": {
+      "schema": { "$ref": "#/entities/InventoryMovement" },
+      "description": "Retail stock movement audit trail."
+    },
+    "/prescriptions/{prescriptionId}": {
+      "schema": { "$ref": "#/entities/Prescription" },
+      "description": "Customer optical prescription vault (OD/OS)."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/AppNotification" },
+      "description": "User and merchant notifications."
+    },
     "/reviews/{reviewId}": {
       "schema": { "$ref": "#/entities/Review" },
       "description": "Moderated customer product and shop reviews."
     },
     "/wholesale_products/{wholesaleId}": {
       "schema": { "$ref": "#/entities/WholesaleProduct" },
-      "description": "B2B wholesale catalog for verified shop owners."
+      "description": "B2B wholesale offers for verified shop owners."
     },
     "/b2b_orders/{b2bOrderId}": {
       "schema": { "$ref": "#/entities/B2BOrder" },
       "description": "B2B wholesale orders placed by verified shops."
     },
+    "/subscription_plans/{planId}": {
+      "schema": { "$ref": "#/entities/SubscriptionPlan" },
+      "description": "SaaS subscription plans."
+    },
+    "/business_subscriptions/{subId}": {
+      "schema": { "$ref": "#/entities/BusinessSubscription" },
+      "description": "Business plan subscriptions."
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Platform audit logs."
+    },
     "/disputes/{disputeId}": {
       "schema": { "$ref": "#/entities/Dispute" },
-      "description": "Order disputes overseen by platform admins."
+      "description": "Order disputes overseen by platform admins and support staff."
+    },
+    "/commission_rules/{ruleId}": {
+      "schema": { "$ref": "#/entities/CommissionRule" },
+      "description": "Dynamic platform, shop, and category commission rules."
+    },
+    "/payouts/{payoutId}": {
+      "schema": { "$ref": "#/entities/Payout" },
+      "description": "Monthly merchant commission/payout settlement statements."
+    },
+    "/idempotency_keys/{keyId}": {
+      "schema": { "$ref": "#/entities/IdempotencyKey" },
+      "description": "Atomic checkout deduplication keys."
+    },
+    "/support_users/{supportUid}": {
+      "schema": { "$ref": "#/entities/SupportUser" },
+      "description": "Platform support moderation access records."
     }
   }
 }

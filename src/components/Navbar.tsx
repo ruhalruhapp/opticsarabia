@@ -2,7 +2,7 @@ import { ShoppingBag } from 'lucide-react';
 import { t } from '../data/i18n.ts';
 import { Language } from '../types/optics.ts';
 
-export type ActiveTab = 'catalog' | 'opticians' | 'b2b' | 'portal' | 'orders';
+export type ActiveTab = 'landing' | 'catalog' | 'opticians' | 'b2b' | 'portal' | 'orders';
 
 interface NavbarProps {
   lang: Language;
@@ -35,10 +35,10 @@ export function Navbar({
         {/* Zone 1: Single-line brand wordmark */}
         <button
           type="button"
-          onClick={() => onSelectTab('catalog')}
+          onClick={() => onSelectTab('landing')}
           className="font-display text-2xl font-semibold tracking-tight text-[#0B4A6F] whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B4A6F] rounded"
         >
-          {dict.brandName}
+          OptiJordan
         </button>
 
         {/* Zone 2: 5 concise single-line nav links */}
